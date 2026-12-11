@@ -749,6 +749,7 @@ function readyForResult() { return !!S.target && dirStats(S.target).n >= 2; }
 const C = () => S.career || {};
 const needsOrder = () => !C().order && !C().vacancies;
 const needsOpening = () => !!C().order && !C().opening && !C().vacancies;
+const needsShow = () => !!C().opening && !C().show && !C().vacancies;
 const needsReply = () => !!C().vacancies && !C().reply && !C().cv;
 function step() { if (!S.talked.sasha || !readyForResult()) return 1; if (!C().vacancies || needsReply()) return 2; if (!C().cv) return 3; if (!C().interview) return 4; return 5; }
 const mentorIns = w => ({ timur: "Тимуром", lera: "Лерой", dasha: "Дашей", misha: "Мишей" })[w];
@@ -757,6 +758,7 @@ function questText() {
   if (!S.talked.sasha) return room.id === "hall" ? "Подойди к Саше — он в центре" : "Вернись в холл к Саше";
   if (st === 2 && needsOrder()) return room.id === tgt ? "Заказ для фестиваля ждёт у наставника" : `За заказом иди в «${d.room}»`;
   if (st === 2 && needsOpening()) return room.id === "hall" ? "Фестиваль начался! Поговори с Сашей" : "Фестиваль начался! Возвращайся в холл";
+  if (st === 2 && needsShow()) return "Первый номер вот-вот начнётся. Подойди к Саше в холле";
   if (st === 2 && needsReply()) return "На доске вакансий пришли два ответа";
   if (st === 2 && room.id === tgt && !S.talked[d.mentor + "_job"]) return `Шаг 1 пройден! Поговори с ${mentorIns(d.mentor)}`;
   if (st === 2) return room.id === "hall" ? "Шаг 2: найди работу — доска «Вакансии» слева" : "Шаг 2: вернись в холл к доске вакансий";
@@ -793,6 +795,7 @@ function goal() {
   if (!S.talked.sasha) return room.id === "hall" ? find("npc_sasha") : back();
   if (st === 2 && needsOrder()) return room.id === "hall" ? find("door_" + tgt) : room.id === tgt ? find("npc_" + mentorOf(tgt)) : back();
   if (st === 2 && needsOpening()) return room.id === "hall" ? find("npc_sasha") : back();
+  if (st === 2 && needsShow()) return room.id === "hall" ? find("npc_sasha") : back();
   if (st === 2 && !needsReply() && room.id === tgt && !S.talked[WORLD_DIRECTIONS[tgt].mentor + "_job"]) return find("npc_" + WORLD_DIRECTIONS[tgt].mentor);
   if (st === 2) return room.id === "hall" ? find("car_vacancies") : back();
   if (st === 3) return room.id === "hall" ? find("car_cv") : back();
@@ -842,6 +845,7 @@ const ACT = {
       return;
     }
     if (o.task === "vacancies" && needsOpening()) { await say("sasha", "Фестиваль уже начался. Сначала подойди ко мне в холле — нужна твоя помощь."); return; }
+    if (o.task === "vacancies" && needsShow()) { await say("sasha", "У нас сейчас два номера на сцене. Подойди ко мне в центре холла, покажу пульт."); return; }
     if (o.task === "vacancies" && needsReply()) { await mgRun("reply"); return; }
     if (C()[o.task]) { const i = await choose(sp.station, `${sp.name}: уже готово. Пройти ещё раз?`, ["Да", "Нет"]); if (i !== 0) return; }
     $("dlg").hidden = true;
@@ -873,9 +877,17 @@ async function sashaTalk() {
     const opening = FESTIVAL_OPENING[S.target];
     if (opening) {
       const i = await choose("sasha", opening.call, ["Помогу с открытием", needsOpening() ? "Чуть позже" : "Продолжить свой маршрут"]);
-      if (i === 0) { $("dlg").hidden = true; await mgRun("opening"); return; }
+      if (i === 0) {
+        $("dlg").hidden = true;
+        if (!await mgRun("opening")) return;
+      }
       if (needsOpening()) return;
     }
+  }
+  if (C().opening && !C().show) {
+    const i = await choose("sasha", S.drafts?.show ? "Пульт ждёт. Продолжим выступление?" : "Гости уже в зале. Возьмёшь пульт? Сначала прогоним свет и звук, потом проведёшь два номера.", ["К пульту сцены", "Чуть позже"]);
+    if (i === 0) { $("dlg").hidden = true; await mgRun("show"); return; }
+    if (needsShow()) return;
   }
   const sp0 = step();
   if (sp0 === 2) {
@@ -944,7 +956,11 @@ async function mentorTalk(dir) {
 let MG = null;
 const mgCv = $("mgCv"), mgx = mgCv.getContext("2d");
 function mgSize() { const w = mgCv.clientWidth || 320; const k = Math.min(window.devicePixelRatio || 1, 2); mgCv.width = Math.round(w * k); mgCv.height = Math.round(w * k * 200 / 320); }
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(() => { if (MG && mgCv.clientWidth && mgCv.width !== Math.round(mgCv.clientWidth * Math.min(window.devicePixelRatio || 1, 2))) mgSize(); }).observe(mgCv);
+}
 function miniGameSpec(sid, ctx) {
+  if (sid === "show") return { name: "Свет, звук, занавес", brief: "", career: true, step: 2, type: "stage-show" };
   if (sid === "order") {
     const order = FESTIVAL_ORDERS[S.target];
     return { ...order, career: true, step: 1, type: "order-work" };
@@ -968,20 +984,23 @@ function miniGameSpec(sid, ctx) {
 function mgRun(sid) {
   return new Promise(resolve => {
     const ctx = careerCtx(), sp = miniGameSpec(sid, ctx), d = sp.career ? null : WORLD_DIRECTIONS[sp.dir];
-    const who = sid === "opening" ? "sasha" : sp.career ? (S.target ? WORLD_DIRECTIONS[S.target].mentor : "sasha") : d.mentor;
+    const who = sid === "opening" || sid === "show" ? "sasha" : sp.career ? (S.target ? WORLD_DIRECTIONS[S.target].mentor : "sasha") : d.mentor;
     MG = { sid, sp, mistakes: 0, hints: 0, state: null, resolve, done: false, rated: false, ctx };
     $("mgKicker").textContent = sp.career ? `Шаг ${sp.step} из 4 · как в модуле «Старт карьеры»` : `Шаг 1 из 4 · Проба · ${d.name}`;
     const how = { tune: ["sliders", "Двигай ползунки → смотри на картинку → «Проверить»"], order: ["tap", "Нажимай шаги по порядку: сначала первый"], compose: ["tap", "Выбери по одному варианту в каждой строке → «Готово»"], choose: ["tap", "Выбери, как ты поступишь"], grid: ["tap", "Собери команды → «Запуск»"], judge: ["tap", "У каждой вакансии выбери: настоящая или подозрительная → «Проверить»"], cv: ["tap", "Заполни каждую строку → «Готово»"], "order-work": ["tap", "Две практические задачи фестиваля"], "offer-chat": ["chat", "Задай два вопроса и сравни ответы"] }[sp.type];
     $("mgHow").hidden = !how;
     $("mgHow").innerHTML = how ? KB_ICONS.svg(how[0]) + esc(how[1]) : "";
-    $("mgSite").hidden = !sp.career || sid === "opening";
+    $("mgSite").hidden = !sp.career || sid === "opening" || sid === "show";
     $("mgTitle").textContent = sp.name;
     const briefLabel = $("mgBrief").previousElementSibling;
-    if (briefLabel) briefLabel.textContent = "Задание:";
+    if (briefLabel) { briefLabel.textContent = "Задание:"; briefLabel.hidden = false; }
+    if ($("mgBrief").parentElement) $("mgBrief").parentElement.hidden = false;
     $("mgBrief").textContent = sp.brief;
     $("mgImg").src = `${WORLD_PEOPLE[who].portrait}.png`;
     $("mgMsg").textContent = ""; $("mgMsg").className = "msg";
     $("mgCtl").innerHTML = ""; $("mgAct").innerHTML = "";
+    $("mg").classList.toggle("show-game", sid === "show");
+    $("mg").classList.remove("show-live");
     $("mg").hidden = false; $("mg").querySelector(".mg-card").scrollTop = 0;
     const startGame = () => {
       const game = MG;
@@ -1061,7 +1080,7 @@ function careerCtx() {
 }
 function afterCareer(sid) {
   refreshHud(); save();
-  if (sid === "opening") setTimeout(() => toast("Фестиваль открыт! Доска вакансий слева", "check"), 300);
+  if (sid === "show" && step() === 2) setTimeout(() => toast("Выступление прошло! Теперь загляни к доске вакансий", "check"), 300);
   if (sid === "reply") setTimeout(() => toast("Условия уточнили. Теперь резюме — стол справа", "check"), 300);
   if (sid === "cv") setTimeout(() => toast(`Резюме готово! Иди на собеседование к ${nameDat(WORLD_DIRECTIONS[S.target].mentor)}`, "check"), 300);
   if (sid === "interview") setTimeout(showResult, 250);
@@ -1602,7 +1621,285 @@ const OPENING_PLAY = {
   },
 };
 
+const SHOW_PADS = [
+  { label: "Свет", icon: "bulb", color: "#ffd166" },
+  { label: "Звук", icon: "headphones", color: "#b9a2ff" },
+  { label: "Занавес", icon: "film", color: "#ff9fc4" },
+];
+const SHOW_CUES = {
+  open: { pad: 2, label: "Открой занавес" },
+  close: { pad: 2, label: "Закрой занавес" },
+  light: { pad: 0, label: "Включи прожектор" },
+  sound: { pad: 1, label: "Дай музыку" },
+  hold: { pad: 0, label: "Держи свет до конца полосы", hold: 1.4 },
+};
+const SHOW_ROUNDS = [
+  { title: "Репетиция", intro: "Когда появится «Сейчас!», нажми указанную кнопку. На клавиатуре работают 1, 2 и 3. Саша покажет, что происходит на сцене.",
+    pace: 5.2, window: 2.2, cues: ["open","light","sound","light","sound","close"] },
+  { title: "Танцевальный номер", intro: "Танцоры меняются местами. Следи за подсказкой и включай музыку и свет, чтобы подхватить их движения.",
+    pace: 4.65, window: 1.65, cues: ["open","sound","light","sound","light","light","sound","light","sound","light","sound","light","sound","close"] },
+  { title: "Финальный поклон", intro: "Теперь на сигнал «Держи свет» зажми «Свет» или клавишу 1 до конца полосы. Артисты успеют поклониться в луче.",
+    pace: 4.55, window: 1.7, cues: ["open","light","sound","hold","light","sound","hold","sound","light","sound","hold","light","sound","light","sound","hold","close"] },
+];
+const showCueTime = (round, index) => 3.6 + index * round.pace;
+const showElapsed = run => run.elapsed + (run.paused ? 0 : (performance.now() - run.start) / 1000);
+
+function initStageShow(m) {
+  m.state = draftFor(m.sid, { scores: [] });
+  m.run = null;
+  showRoundScreen(m);
+}
+
+function showRoundScreen(m, completedRound = null) {
+  const completed = m.state.scores.length;
+  const finished = completed === SHOW_ROUNDS.length;
+  const next = SHOW_ROUNDS[completed];
+  const score = m.state.scores[completed - 1];
+  $("mg").classList.remove("show-live");
+  $("mgCtl").replaceChildren(); $("mgAct").replaceChildren();
+  $("mgKicker").textContent = "Пульт сцены";
+  $("mgTitle").textContent = finished ? "Зал аплодирует!" : (SHOW_ROUNDS[completedRound]?.title || next.title);
+  $("mgBrief").parentElement.hidden = false;
+  $("mgBrief").previousElementSibling.hidden = true;
+  $("mgBrief").textContent = finished ? "Оба номера закончились. Артисты выходят к зрителям." :
+    completedRound === null ? next.intro : "Можно повторить этот номер или перейти к следующему.";
+  if (finished) {
+    const scores = m.state.scores.slice(1);
+    const summary = {
+      hits: scores.reduce((sum, item) => sum + item.hits, 0),
+      total: SHOW_ROUNDS.slice(1).reduce((sum, round) => sum + round.cues.length, 0),
+      best: Math.max(...scores.map(item => item.best)),
+    };
+    mgMsg(`Сигналы ${summary.hits} из ${summary.total} · Лучшая серия ${summary.best}`, "good");
+    const button = mgBtn($("mgAct"), "Вернуться в холл", "big", () => finishCareer(summary));
+    button.focus({ preventScroll: true });
+    return;
+  }
+  mgMsg(completedRound === null ? "" : `Сигналы: ${score.hits} из ${SHOW_ROUNDS[completedRound].cues.length}`, "good");
+  const start = () => {
+    if (completedRound === null) { startShowRound(m, completed); return; }
+    m.run = null; showRoundScreen(m);
+    $("mgAct").querySelector("button").focus({ preventScroll: true });
+  };
+  const label = completedRound !== null ? "К следующему номеру" : completed === 0 ? "Начать репетицию" : "Начать номер";
+  const button = mgBtn($("mgAct"), label, "big", start);
+  if (completedRound !== null) mgBtn($("mgAct"), "Повторить номер", "big alt", () => {
+    m.state.scores.pop(); save(); startShowRound(m, completedRound);
+  });
+  if (completedRound !== null) button.focus({ preventScroll: true });
+}
+
+function startShowRound(m, index) {
+  const round = SHOW_ROUNDS[index];
+  const run = m.run = {
+    round, index, cue: 0, start: performance.now(), elapsed: 0, paused: false, done: false,
+    hits: 0, streak: 0, best: 0, held: null, feedback: "", feedbackUntil: 0,
+    curtain: 1, curtainGoal: 1, lightUntil: 0, musicUntil: 0, nextNote: 0, note: 0,
+  };
+  $("mg").classList.add("show-live");
+  $("mg").querySelector(".mg-card").scrollTop = 0;
+  $("mgKicker").textContent = index === 0 ? "Пульт сцены · Репетиция" : `Пульт сцены · Номер ${index} из 2`;
+  $("mgTitle").textContent = round.title;
+  $("mgBrief").parentElement.hidden = true;
+  $("mgCtl").replaceChildren(); $("mgAct").replaceChildren(); mgMsg("");
+  const cueBox = document.createElement("div");
+  cueBox.className = "show-cue";
+  cueBox.setAttribute("role", "status");
+  cueBox.innerHTML = '<div class="show-cue-status"></div><strong></strong><div class="show-meter" aria-hidden="true"></div>';
+  const padRow = document.createElement("div");
+  padRow.className = "show-pads";
+  $("mgCtl").append(cueBox, padRow);
+  const pads = SHOW_PADS.map(({ label, icon, color }, pad) => {
+    const b = mgBtn(padRow, "", "show-pad", e => {
+      if (e.detail === 0) hitShowCue(run, pad, "click");
+    });
+    b.style.setProperty("--pad", color);
+    b.innerHTML = `${KB_ICONS.svg(icon)}<span>${label}</span><kbd>${pad + 1}</kbd>`;
+    b.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || !e.isPrimary || run.paused) return;
+      b.setPointerCapture(e.pointerId);
+      hitShowCue(run, pad, e.pointerId);
+    });
+    for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      b.addEventListener(event, e => releaseShowCue(run, e.pointerId));
+    }
+    return b;
+  });
+  const pause = mgBtn($("mgAct"), "Пауза", "show-pause", () => toggleShowPause(run));
+  const status = document.createElement("span");
+  status.className = "show-score";
+  $("mgAct").prepend(status);
+  run.ui = { cueBox, tempo: cueBox.firstElementChild, text: cueBox.querySelector("strong"), meter: cueBox.lastElementChild, pads, pause, status };
+  pause.focus({ preventScroll: true });
+  updateStageShow(m);
+}
+
+function toggleShowPause(run) {
+  if (!run || run.done) return;
+  if (!run.paused) {
+    run.elapsed = showElapsed(run);
+    run.held = null;
+  } else run.start = performance.now();
+  run.paused = !run.paused;
+}
+
+function hitShowCue(run, pad, input) {
+  if (run.paused || run.done || run.held) return;
+  const cue = SHOW_CUES[run.round.cues[run.cue]];
+  if (!cue || cue.pad !== pad) return;
+  const now = showElapsed(run), at = showCueTime(run.round, run.cue);
+  if (now < at || now > at + run.round.window) return;
+  if (cue.hold) {
+    run.held = { input, since: now };
+    beep(540, .09, "sine", .055);
+  } else resolveShowCue(run, true, now);
+}
+
+function releaseShowCue(run, input) {
+  if (run.held?.input !== input) return;
+  const now = showElapsed(run);
+  if (now - run.held.since >= SHOW_CUES[run.round.cues[run.cue]].hold) resolveShowCue(run, true, now);
+  else run.held = null;
+}
+
+function resolveShowCue(run, hit, now) {
+  const cue = run.round.cues[run.cue++];
+  run.held = null;
+  if (hit) {
+    run.hits++;
+    run.best = Math.max(run.best, ++run.streak);
+    run.feedback = run.streak > 2 ? `Серия ×${run.streak}!` : "Вовремя!";
+  } else { run.streak = 0; run.feedback = "Сигнал пропущен"; }
+  run.feedbackUntil = now + .95;
+  if (cue === "light" && hit) run.lightUntil = now + 3.1;
+  if (cue === "hold" && hit) run.lightUntil = now + 1;
+  if (cue === "sound" && hit) {
+    run.musicUntil = now + 2.6; run.nextNote = now; run.note = 0;
+  }
+  if (cue === "open" || cue === "close") run.curtainGoal = cue === "open" ? 0 : 1;
+  if (hit && cue !== "sound") beep(740, .12, "sine", .065);
+}
+
+function updateStageShow(m) {
+  const run = m.run;
+  if (!run || run.done) return;
+  const { round, ui } = run, now = showElapsed(run);
+  const cue = SHOW_CUES[round.cues[run.cue]], at = showCueTime(round, run.cue);
+  if (!run.paused && cue) {
+    if (run.held && now - run.held.since >= cue.hold) resolveShowCue(run, true, now);
+    else if (!run.held && now > at + round.window) resolveShowCue(run, false, now);
+  }
+  if (!run.paused && run.nextNote <= now && now < run.musicUntil) {
+    const melody = [392,494,587,494,440,523,659,523];
+    beep(melody[run.note++ % melody.length], .16, "triangle", .045); run.nextNote = now + .225;
+  }
+  if (!run.paused && run.cue === round.cues.length && now > run.feedbackUntil + .55) {
+    run.done = true;
+    m.state.scores.push({ hits: run.hits, best: run.best });
+    save(); chime(); showRoundScreen(m, run.index); return;
+  }
+  const current = SHOW_CUES[round.cues[run.cue]], due = showCueTime(round, run.cue);
+  const approaching = current && now >= due - 1.65;
+  const active = approaching && now >= due;
+  const mode = run.paused ? "pause" : active ? "now" : approaching ? "soon" : now < run.feedbackUntil ? "feedback" : "wait";
+  const marker = { pause: "Пауза", now: "Сейчас!", soon: "Приготовься", feedback: run.feedback, wait: "Следи за сценой" }[mode];
+  const label = run.paused ? "Нажми «Продолжить»" : approaching ? current.label : !current ? "Номер окончен" : "Ждём следующий сигнал";
+  if (ui.text.textContent !== label) ui.text.textContent = label;
+  if (ui.tempo.textContent !== marker) ui.tempo.textContent = marker;
+  ui.cueBox.dataset.mode = mode;
+  const progress = run.held ? (now - run.held.since) / current.hold :
+    active ? 1 - (now - due) / round.window : approaching ? (now - due + 1.65) / 1.65 : 0;
+  ui.meter.style.setProperty("--fill", String(clamp(progress,0,1)));
+  ui.pads.forEach((pad,i) => {
+    pad.dataset.active = !run.paused && approaching && i === current.pad ? mode : "";
+    pad.disabled = run.paused;
+  });
+  const pauseLabel = run.paused ? "Продолжить" : "Пауза";
+  const score = `${run.hits} из ${round.cues.length} сигналов`;
+  if (ui.pause.textContent !== pauseLabel) ui.pause.textContent = pauseLabel;
+  if (ui.status.textContent !== score) ui.status.textContent = score;
+}
+
+const activeShow = () => MG?.sid === "show" && MG.run && !MG.run.done ? MG.run : null;
+const showKey = code => /^(?:Digit|Numpad)[1-3]$/.test(code) ? Number(code.slice(-1)) - 1 : -1;
+addEventListener("keydown", e => {
+  const run = activeShow();
+  if (!run) return;
+  let pad = showKey(e.code);
+  if (e.code === "Enter" || e.code === "Space") pad = run.ui.pads.indexOf(e.target);
+  if (pad < 0) return;
+  e.preventDefault();
+  if (!e.repeat) hitShowCue(run, pad, e.code);
+});
+addEventListener("keyup", e => { const run = activeShow(); if (run) releaseShowCue(run, e.code); });
+function pauseStageShow() { const run = activeShow(); if (run && !run.paused) toggleShowPause(run); }
+addEventListener("blur", pauseStageShow);
+document.addEventListener("visibilitychange", () => { if (document.hidden) pauseStageShow(); });
+
+function drawStageShow(c, m) {
+  updateStageShow(m);
+  const run = m.run, elapsed = run ? showElapsed(run) : 0;
+  const encore = m.state.scores.length === SHOW_ROUNDS.length;
+  const playing = run && !run.done;
+  const music = playing && elapsed < run.musicUntil;
+  const lit = encore || playing && (run.held || elapsed < run.lightUntil);
+  const colors = ["#ffd166","#c0a3ff","#ff8fb8"];
+  H.sky(c, 320, 200, "#23203f", "#3c285f");
+  H.box(c, 13, 11, 294, 149, "#322457", 11, 2.5);
+  const backdrop = run?.index === 2 ? "#604071" : "#513a7b";
+  H.box(c, 27, 24, 266, 121, backdrop, 6);
+  for (let i=0;i<11;i++) {
+    H.circle(c, 35+i*25, 16, 2.7, colors[i%3], 1);
+    H.icon(c,"sparkle",46+(i*59)%228,38+(i*27)%61,i%3 ? 9 : 15);
+  }
+  H.box(c, 27, 124, 266, 28, "#c78f6b", 5);
+  for (let i=0;i<7;i++) H.fill(c,30,128+i*3,260,1,"rgba(71,36,49,.24)");
+  for (const x of [37,268]) {
+    H.box(c,x,101,15,28,"#29233f",3,1.5);
+    H.circle(c,x+7.5,109,3,music?"#ff8fb8":"#765a90",1);
+    H.circle(c,x+7.5,120,4,music?"#ffd166":"#765a90",1);
+  }
+  const shift = reduce ? 0 : Math.sin(elapsed * (music ? 3.4 : 1.18)) * (music ? 28 : 15);
+  const center = 160 + shift;
+  if (lit) {
+    const beam = c.createLinearGradient(0,27,0,138);
+    beam.addColorStop(0,"#ffeb9d"); beam.addColorStop(1,"rgba(255,224,116,.22)");
+    c.beginPath(); c.moveTo(145,26); c.lineTo(175,26); c.lineTo(center+57,137); c.lineTo(center-57,137); c.closePath();
+    c.fillStyle=beam; c.fill();
+    c.fillStyle="#ffdf944d"; c.beginPath(); c.ellipse(center,137,57,9,0,0,Math.PI*2); c.fill();
+  }
+  const cast = encore || run?.index > 0 ? [WORLD_PEOPLE.dasha.look, WORLD_PEOPLE.sasha.look, WORLD_PEOPLE.lera.look] : [WORLD_PEOPLE.sasha.look];
+  cast.forEach((look,i) => {
+    const x = center + (i-(cast.length-1)/2)*54;
+    const bow = run?.held && !reduce ? Math.sin(clamp((elapsed-run.held.since)/1.4,0,1)*Math.PI)*6 : 0;
+    c.save(); c.globalAlpha = lit ? 1 : .72;
+    drawPerson(c, x, 139+bow, look, { face:"down", moving: music && !reduce, walk:elapsed*15+i, phase:i }, t);
+    c.restore();
+  });
+  if (music) for (let i=0;i<4;i++) H.text(c,i%2 ? "♪" : "♫", 62+i*65, 75-(elapsed*21+i*12)%28, 17, colors[i%3], "center", "900");
+  if (run) run.curtain += (run.curtainGoal-run.curtain)*(reduce ? 1 : .17);
+  const closed = encore ? 0 : run ? run.curtain : .27;
+  const width = 24 + closed*110;
+  for (const right of [false,true]) {
+    const x = right ? 293-width : 27;
+    H.box(c,x,24,width,118,"#b03566",4,1.5);
+    for (let i=1;i<=5;i++) H.fill(c,x+i*width/6,27,Math.max(1,width/24),109,i%2?"#862d58":"#d25380",2);
+    H.fill(c,right?x:x+width-4,30,4,103,"#e5809d",1);
+  }
+  H.fill(c,21,21,278,9,"#f594b1",4);
+  for (let i=0;i<9;i++) {
+    const x=22+i*34, y=186+(i%2)*7;
+    const jump=encore && !reduce ? Math.abs(Math.sin(t*7+i))*8 : 0;
+    H.fill(c,x-11,y-jump,22,22,"#221b37",9);
+    H.circle(c,x,y-jump-4,i%2?8:9,["#3b2b58","#4a3568","#654379"][i%3],1);
+  }
+  if (encore) for(let i=0;i<16;i++) {
+    H.fill(c,50+i*61%223,39+(i*23+(reduce?0:t*22))%87,4,5,colors[i%3],1);
+  }
+}
+
 const TEMPLATES = {
+  "stage-show": { init: initStageShow, draw: drawStageShow },
   "festival-opening": {
     init(m) {
       const direction = S.target, play = OPENING_PLAY[direction];
@@ -2036,10 +2333,12 @@ function showResult() {
   const c0 = C(), v = c0.vacancies, cv = c0.cv, iv = c0.interview;
   const work = c0.order && FESTIVAL_ORDERS[c0.order.dir];
   const opening = c0.opening && FESTIVAL_OPENING[c0.opening.dir];
+  const show = c0.show;
   const reply = c0.reply ? (c0.reply.accepted ? "запросил(а) условия письменно" : "взял(а) паузу") : "";
   $("resCareer").innerHTML = [
     `<li class="ok"><i>${KB_ICONS.svg("target")}</i><div><b>Профессия выбрана</b><small>${esc(sp.role)}${work ? " · " + esc(work.name) : ""}</small></div></li>`,
     opening ? `<li class="ok"><i>${KB_ICONS.svg("party")}</i><div><b>Открытие фестиваля</b><small>${esc(opening.evidence)}</small></div></li>` : "",
+    show ? `<li class="ok"><i>${KB_ICONS.svg("bulb")}</i><div><b>Пульт сцены</b><small>Сигналы ${show.hits} из ${show.total} · серия ${show.best}</small></div></li>` : "",
     `<li class="${v ? "ok" : ""}"><i>${KB_ICONS.svg("clipboard")}</i><div><b>Вакансии</b><small>${v ? `верно ${v.correct} из ${v.total}${reply ? " · " + reply : ""}` : "не пройдено"}</small></div></li>`,
     `<li class="${cv ? "ok" : ""}"><i>${KB_ICONS.svg("doc")}</i><div><b>Резюме</b><small>${cv ? esc(cv.data.pos) : "не пройдено"}</small></div></li>`,
     `<li class="${iv ? "ok" : ""}"><i>${KB_ICONS.svg("handshake")}</i><div><b>Собеседование</b><small>${iv ? `${iv.score} из ${iv.max}${iv.offer ? " · есть оффер" : ""}` : "не пройдено"}</small></div></li>`,
@@ -2069,6 +2368,7 @@ function reportHtml() {
 ${C().cv ? `<h3>Моё резюме</h3><pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px">${esc(cvText())}</pre>` : ""}
 ${work ? `<p><b>Заказ для фестиваля:</b> ${esc(work.name)}. ${esc(work.evidence)}</p>` : ""}
 ${opening ? `<p><b>Открытие фестиваля:</b> ${esc(opening.evidence)}</p>` : ""}
+${C().show ? `<p><b>Пульт сцены:</b> ${C().show.hits} из ${C().show.total} сигналов, лучшая серия ${C().show.best}.</p>` : ""}
 ${C().reply ? `<p><b>Ответ работодателю:</b> ${C().reply.accepted ? "Запросил(а) условия письменно." : "Взял(а) паузу."}</p>` : ""}
 ${C().interview ? `<p><b>Собеседование:</b> ${C().interview.score} из ${C().interview.max}${C().interview.offer ? " — оффер на стажировку" : ""}</p>` : ""}
 ${C().vacancies ? `<p><b>Вакансии:</b> верно ${C().vacancies.correct} из ${C().vacancies.total}</p>` : ""}
@@ -2198,7 +2498,7 @@ function npcFace(o) {
   return Math.abs(dx) > Math.abs(dy) * 1.2 ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
 }
 function isHot(o) {
-  if (o.kind === "npc") { if (o.who === "sasha") return !S.talked.sasha || needsOpening() || (!S.target && triedDirs().length >= 3); return !S.talked[o.who] || (S.target === room.id && ((step() === 2 && !S.talked[o.who + "_job"]) || step() === 4)); }
+  if (o.kind === "npc") { if (o.who === "sasha") return !S.talked.sasha || needsOpening() || needsShow() || (!S.target && triedDirs().length >= 3); return !S.talked[o.who] || (S.target === room.id && ((step() === 2 && !S.talked[o.who + "_job"]) || step() === 4)); }
   if (o.kind === "door") return S.talked.sasha && S.target === o.dir && (step() === 1 || step() === 4 || step() === 2 && needsOrder());
   return false;
 }

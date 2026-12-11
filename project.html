@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4a27c6">
+  <meta name="description" content="Первая профессия — бесплатное профессиональное обучение для школьников 8–10 классов Удмуртии. Узнай, как устроен проект, и пройди игровое собеседование.">
+  <title>Первая профессия — профессиональное обучение для школьников Удмуртии</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23dafa72'/%3E%3Cpath d='M16 5c0 7 4 11 11 11-7 0-11 4-11 11 0-7-4-11-11-11 7 0 11-4 11-11Z' fill='%23251b42'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="portal.css">
+  <script defer src="portal.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">К содержанию</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="site-brand" href="project.html" aria-label="Первая профессия, главная"><span class="brand-mark" aria-hidden="true">✦</span><span>Первая<br>профессия</span></a>
+      <nav class="site-nav" aria-label="Разделы сайта">
+        <a href="#learn">Обучение</a>
+        <a href="#places">Площадки</a>
+        <a href="#questions">Вопросы</a>
+      </nav>
+      <a class="cta cta-header" href="index.html">Играть</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="welcome" aria-labelledby="welcome-title">
+      <div class="wrap welcome-inner">
+        <div class="welcome-copy">
+          <h1 id="welcome-title">Первая<br> профессия<span>.</span></h1>
+          <p>Попробуй профессию ещё в школе. Учись в мастерской колледжа или техникума и узнай, какая работа тебе ближе.</p>
+          <div class="welcome-actions">
+            <a class="cta cta-lime" href="index.html"><span class="play-symbol" aria-hidden="true"></span> Играть</a>
+            <a class="cta cta-outline" href="#learn">Как устроен проект</a>
+          </div>
+        </div>
+        <div class="welcome-art">
+          <img src="assets/workshop.jpg" width="1536" height="1024" fetchpriority="high" alt="Наставники собирают робота в мастерской">
+        </div>
+      </div>
+    </section>
+
+    <div class="fact-band">
+      <ul class="wrap facts" aria-label="Об обучении в проекте">
+        <li><strong>8–10 классы</strong><span>Для школьников Удмуртии</span></li>
+        <li><strong>3–4 месяца</strong><span>Занятия с наставником</span></li>
+        <li><strong>Бесплатно</strong><span>На базе колледжа или техникума</span></li>
+      </ul>
+    </div>
+
+    <section class="wrap section learning" id="learn" aria-labelledby="learn-title">
+      <div class="learning-intro">
+        <h2 id="learn-title">Как проходит обучение</h2>
+        <p>От знакомства с профессией до квалификационного экзамена.</p>
+        <a class="cta cta-ink" href="https://copp-18.udmr.ru/pervaya_professiya" target="_blank" rel="noopener">Узнать об участии</a>
+      </div>
+      <ol class="timeline">
+        <li><span class="time-marker" aria-hidden="true">1</span><div><h3>Выбираешь программу</h3><p>Знакомишься с профессиями и записываешься в группу.</p></div></li>
+        <li><span class="time-marker" aria-hidden="true">2</span><div><h3>Учишься в мастерской</h3><p>Работаешь с инструментами и выполняешь практические задания.</p></div></li>
+        <li><span class="time-marker" aria-hidden="true">3</span><div><h3>Проходишь «Старт карьеры»</h3><p>Учишься искать вакансии, собирать резюме и готовиться к собеседованию.</p></div></li>
+        <li><span class="time-marker" aria-hidden="true">4</span><div><h3>Сдаёшь экзамен</h3><p>Подтверждаешь квалификацию по выбранной программе.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="places" id="places" aria-labelledby="places-title">
+      <div class="wrap section places-inner">
+        <div class="places-copy"><h2 id="places-title">Где учиться</h2><p>Выбери населённый пункт и посмотри площадки проекта.</p></div>
+        <div class="place-picker">
+          <div class="place-tabs" role="tablist" aria-label="Населённые пункты">
+            <button type="button" role="tab" id="city-izhevsk" aria-controls="city-panel" aria-selected="true">Ижевск</button>
+            <button type="button" role="tab" id="city-sarapul" aria-controls="city-panel" aria-selected="false" tabindex="-1">Сарапул</button>
+            <button type="button" role="tab" id="city-mozhga" aria-controls="city-panel" aria-selected="false" tabindex="-1">Можга</button>
+            <button type="button" role="tab" id="city-uva" aria-controls="city-panel" aria-selected="false" tabindex="-1">Ува</button>
+            <button type="button" role="tab" id="city-igra" aria-controls="city-panel" aria-selected="false" tabindex="-1">Игра</button>
+          </div>
+          <div class="place-content" role="tabpanel" id="city-panel" aria-labelledby="city-izhevsk" tabindex="0">
+            <ul id="city-list">
+              <li>Центр опережающей профессиональной подготовки Удмуртской Республики</li>
+              <li>Ижевский индустриальный техникум им. Е. Ф. Драгунова</li>
+              <li>Ижевский машиностроительный техникум им. С. Н. Борина</li>
+              <li>Ижевский монтажный техникум</li>
+              <li>Ижевский промышленно-экономический колледж</li>
+              <li>Ижевский техникум индустрии питания</li>
+              <li>Экономико-технологический колледж</li>
+            </ul>
+          </div>
+          <a class="official-link" href="https://copp-18.udmr.ru/pervaya_professiya" target="_blank" rel="noopener">Программы и условия участия на сайте ЦОПП</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section game-section" id="game" aria-labelledby="game-title">
+      <div class="game-banner">
+        <div class="game-banner-copy">
+          <h2 id="game-title">Кем быть?</h2>
+          <p>Пройди игровое собеседование. Твои ответы меняют ход беседы, а в конце ты получишь разбор и идею для первой профессиональной пробы.</p>
+          <a class="cta cta-ink" href="index.html"><span class="play-symbol" aria-hidden="true"></span> Играть</a>
+        </div>
+        <div class="game-art" aria-hidden="true">
+          <img src="assets/lera.png" width="508" height="508" loading="lazy" alt="">
+          <img src="assets/sasha-talk.png" width="508" height="508" loading="lazy" alt="">
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section questions" id="questions" aria-labelledby="questions-title">
+      <h2 id="questions-title">Частые вопросы</h2>
+      <div class="accordion">
+        <details><summary>Как узнать, куда записаться?</summary><p>Посмотри программы на сайте ЦОПП. Уточнить набор и условия можно через <a href="https://copp-18.udmr.ru/question" target="_blank" rel="noopener">форму вопросов</a>.</p></details>
+        <details><summary>Можно ли вернуться к игре позже?</summary><p>Да. Резюме и ответы сохраняются в браузере. Открой игру на том же устройстве, чтобы продолжить.</p></details>
+        <details><summary>Где пройти тест «Старт карьеры»?</summary><p>Официальный тест и шаблон резюме находятся <a href="https://copp-18.udmr.ru/start-test" target="_blank" rel="noopener">на сайте ЦОПП</a>. Для зачёта модуля нужно ответить на вопросы и приложить своё резюме.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <a class="site-brand" href="#main" aria-label="Первая профессия, наверх"><span class="brand-mark" aria-hidden="true">✦</span><span>Первая<br>профессия</span></a>
+      <div><a href="https://copp-18.udmr.ru/question" target="_blank" rel="noopener">Задать вопрос</a><a href="https://1profession.tilda.ws/" target="_blank" rel="noopener">Материалы модуля</a></div>
+    </div>
+  </footer>
+</body>
+</html>

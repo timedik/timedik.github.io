@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5a2fd0">
+<meta name="description" content="Игра проекта «Первая профессия»: заполни резюме, пройди пробы профессий и узнай, что тебе ближе.">
+<title>Кем быть? — игра · Первая профессия</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c9f47b'/%3E%3Cpath d='M16 5c0 7 4 11 11 11-7 0-11 4-11 11 0-7-4-11-11-11 7 0 11-4 11-11Z' fill='%23211e31'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="world.css">
+<script defer src="world-data.js"></script>
+<script defer src="world-art.js"></script>
+<script defer src="world-icons.js"></script>
+<script defer src="world.js"></script>
+</head>
+<body>
+
+<!-- ===== Мир ===== -->
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="top-row">
+      <a class="back" href="project.html" aria-label="На главную">←</a>
+      <span class="room-title" id="roomTitle">Холл</span>
+      <ol class="tracker" aria-label="Твой путь">
+        <li class="tstep" data-s="1" title="Шаг 1: выбор профессии"><i data-ic="target"></i><span><em>Профессия</em> <b id="tCount">0/2</b></span></li>
+        <li class="tstep" data-s="2" title="Шаг 2: поиск вакансий"><i data-ic="clipboard"></i><span>Вакансии</span></li>
+        <li class="tstep" data-s="3" title="Шаг 3: резюме"><i data-ic="doc"></i><span>Резюме</span></li>
+        <li class="tstep" data-s="4" title="Шаг 4: собеседование"><i data-ic="handshake"></i><span>Собеседование</span></li>
+      </ol>
+      <button class="res-top" id="resultBtn" type="button" disabled><i data-ic="trophy"></i>Итог</button>
+      <button class="icon-btn" id="helpBtn" type="button" aria-label="Что делать?">?</button>
+      <button class="icon-btn" id="setBtn" type="button" aria-label="Настройки"><i data-ic="gear"></i></button>
+    </div>
+    <div class="quest" id="quest" role="status" aria-live="polite"></div>
+  </header>
+  <main class="stage" id="stage">
+    <canvas id="cv" tabindex="0" aria-label="Игровой мир. Ходи стрелками или касанием, E — действие"></canvas>
+    <button class="act" id="act" type="button" disabled><span id="actLabel">Действие</span><small>E</small></button>
+    <div class="dlg" id="dlg" hidden role="dialog">
+      <img id="dlgImg" alt="">
+      <div class="dlg-body"><div class="who" id="dlgWho"></div><div class="txt" id="dlgTxt"></div><span class="sr-only" id="dlgSr" aria-live="polite"></span><div class="opts" id="dlgOpts"></div></div>
+    </div>
+    <div class="fade" id="fade" aria-hidden="true"></div>
+  </main>
+</div>
+
+<!-- ===== Помощник Профик (самый первый экран) ===== -->
+<div class="ov guide" id="guide" hidden>
+  <div class="guide-card" role="dialog" aria-labelledby="guideTitle">
+    <canvas id="guideCv" width="320" height="320" aria-hidden="true"></canvas>
+    <div class="guide-body">
+      <h1 id="guideTitle">Кем быть?</h1>
+      <div class="guide-start" id="guideStart">
+        <p>Игра о том, как выбрать первую профессию</p>
+        <button class="big" id="guideGo" type="button">Начать</button>
+      </div>
+      <div class="guide-talk" id="guideTalk" hidden>
+        <div class="who">Профик</div>
+        <p class="guide-txt" id="guideTxt" aria-hidden="true"></p>
+        <span class="sr-only" id="guideSr" aria-live="polite"></span>
+        <div class="guide-dots" id="guideDots"></div>
+        <div class="guide-btns">
+          <button class="link-btn" id="guideSkip" type="button">Пропустить</button>
+          <button class="big" id="guideNext" type="button">Дальше ▸</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Резюме ===== -->
+<section class="ov screen" id="resume" aria-labelledby="rTitle">
+  <form class="resume" id="rForm" autocomplete="on">
+    <div class="resume-head">
+      <img src="assets/sasha.png" alt="" class="resume-ava">
+      <div>
+        <span class="tag">Резюме</span>
+        <h1 id="rTitle">Кем быть?</h1>
+        <p>Ответь на 3 вопроса — и в игру!</p>
+      </div>
+    </div>
+    <div class="row2">
+      <label class="field"><span>Имя <small>по желанию</small></span><input id="rName" name="name" maxlength="40" placeholder="Аня"></label>
+      <label class="field"><span>Почта <small>по желанию, для отчёта</small></span><input id="rEmail" name="email" type="email" maxlength="80" placeholder="anya@mail.ru"></label>
+    </div>
+    <fieldset>
+      <legend><span class="num">1</span> Кем хочешь стать?</legend>
+      <div class="chips-wrap" id="rRoles"></div>
+      <label class="field"><span>…или впиши свою</span><input id="rRoleText" maxlength="60" placeholder="Например, кондитер"></label>
+      <p class="detect" id="rDetect" role="status" aria-live="polite"></p>
+    </fieldset>
+    <fieldset>
+      <legend><span class="num">2</span> Что тебе нравится? <small>можно несколько</small></legend>
+      <div class="chips-wrap" id="rLikes"></div>
+    </fieldset>
+    <fieldset>
+      <legend><span class="num">3</span> Выбери героя</legend>
+      <div class="heroes" id="rHeroes"></div>
+    </fieldset>
+    <button class="big" type="submit">Войти в игру →</button>
+  </form>
+</section>
+
+<!-- ===== Миссия ===== -->
+<div class="ov" id="mission" hidden>
+  <div class="card mission" role="dialog" aria-labelledby="misTitle">
+    <img src="assets/sasha.png" alt="" class="mis-ava">
+    <h2 id="misTitle">Твоя миссия</h2>
+    <p class="mis-lead" id="misLead">Узнать, какая профессия тебе подходит</p>
+    <ol class="mis-steps">
+      <li><i data-ic="target"></i><div><b id="misStep2">Выбери профессию</b><small id="misStep2s">мини-игры у наставника</small></div></li>
+      <li><i data-ic="clipboard"></i><div><b>Найди вакансию</b><small>и не попадись на обман</small></div></li>
+      <li><i data-ic="doc"></i><div><b>Составь резюме</b></div></li>
+      <li><i data-ic="handshake"></i><div><b>Пройди собеседование</b><small>и получи оффер</small></div></li>
+    </ol>
+    <p class="mis-site">Это 4 шага модуля «Старт карьеры» с <a href="https://1profession.tilda.ws/" target="_blank" rel="noopener">сайта проекта</a> — только в игре. Начни с Саши в центре холла.</p>
+    <div class="mis-ctrl" id="misKeys"><span class="kc">←</span><span class="kc">↑</span><span class="kc">→</span><span class="kc">↓</span> ходить <span class="kc wide">E</span> действие</div>
+    <div class="mis-ctrl" id="misTouch"><i data-ic="tap"></i> Нажми, куда идти. Нажми на человека или предмет, чтобы подойти.</div>
+    <p class="mis-tip"><i data-ic="arrow"></i> Зелёная стрелка всегда показывает, куда идти</p>
+    <button class="big" id="misGo" type="button">Поехали!</button>
+  </div>
+</div>
+
+<!-- ===== Продолжить? ===== -->
+<div class="ov" id="cont" hidden>
+  <div class="card small">
+    <h2>С возвращением!</h2>
+    <p id="contText"></p>
+    <button class="big" id="contYes" type="button">Продолжить</button>
+    <button class="big alt" id="contNo" type="button">Начать заново</button>
+  </div>
+</div>
+
+<!-- ===== Мини-игра ===== -->
+<div class="ov" id="mg" hidden>
+  <div class="card mg-card" role="dialog" aria-labelledby="mgTitle">
+    <header class="mg-head">
+      <img id="mgImg" alt="">
+      <div><div class="kicker" id="mgKicker"></div><h2 id="mgTitle"></h2></div>
+      <button class="icon-btn dark" id="mgClose" type="button" aria-label="Закрыть пробу">✕</button>
+    </header>
+    <div class="mg-intro" id="mgIntro" hidden>
+      <h3 id="mgIntroTitle"></h3>
+      <ol class="intro-list" id="mgIntroList"></ol>
+      <button class="big" id="mgIntroGo" type="button">Понятно, начинаем!</button>
+    </div>
+    <div id="mgMain">
+    <p class="mg-brief"><b>Задание:</b> <span id="mgBrief"></span></p>
+    <p class="mg-how" id="mgHow"></p>
+    <p class="mg-site" id="mgSite" hidden><i data-ic="book"></i> Подробнее — в модуле <a href="https://1profession.tilda.ws/" target="_blank" rel="noopener">«Старт карьеры»</a> на сайте</p>
+    <div class="mg-grid">
+      <canvas id="mgCv" width="320" height="200" aria-hidden="true"></canvas>
+      <div class="mg-side">
+        <div id="mgCtl" class="mg-ctl"></div>
+        <div class="msg" id="mgMsg" role="status" aria-live="polite"></div>
+        <div id="mgAct" class="mg-act"></div>
+      </div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Итог ===== -->
+<div class="ov" id="result" hidden>
+  <div class="card res-card" role="dialog" aria-labelledby="resTitle">
+    <div class="res-head">
+      <img id="resImg" alt="">
+      <div>
+        <span class="tag" id="resKicker"></span>
+        <h2 id="resTitle"></h2>
+        <p class="res-role" id="resRole"></p>
+      </div>
+    </div>
+    <p class="res-note" id="resNote"></p>
+    <div class="hmn">
+      <div class="hmn-card want"><b>Хочу</b><p id="resWant"></p></div>
+      <div class="hmn-card can"><b>Могу</b><p id="resCan"></p></div>
+      <div class="hmn-card need"><b>Надо</b><p id="resNeed"></p><a href="https://copp-18.udmr.ru/pervaya_professiya" target="_blank" rel="noopener">Программы и площадки проекта →</a></div>
+    </div>
+    <div class="offer" id="resOffer" hidden><i data-ic="party"></i> Ты получил оффер на стажировку!</div>
+    <h3 class="res-h">Твой путь — 4 шага «Старта карьеры»</h3>
+    <ol class="res-career" id="resCareer"></ol>
+    <div class="cvbox" id="resCvBox" hidden><div class="cvbox-head"><b><i data-ic="doc"></i> Твоё резюме</b><button type="button" class="seg-btn" id="resCopyCv">Скопировать</button></div><pre id="resCv"></pre></div>
+    <div class="task"><b>Первое задание</b><p id="resTask"></p></div>
+    <div class="res-links">
+      <a class="big" href="https://copp-18.udmr.ru/start-test" target="_blank" rel="noopener"><i data-ic="check"></i> Пройти официальный тест модуля</a>
+      <a class="big alt" href="https://1profession.tilda.ws/" target="_blank" rel="noopener"><i data-ic="book"></i> Модуль «Старт карьеры» на сайте</a>
+    </div>
+    <details class="res-all"><summary>Все пробы</summary>
+      <table><thead><tr><th>Специализация</th><th>Хочу</th><th>Могу</th></tr></thead><tbody id="resRows"></tbody></table>
+    </details>
+    <div class="res-btns">
+      <button class="big" id="resDownload" type="button">Скачать отчёт</button>
+      <button class="big alt" id="resMail" type="button">Отправить на почту</button>
+      <button class="big alt" id="resClose" type="button">Ещё поиграть</button>
+      <button class="link-btn" id="resRestart" type="button">Начать заново</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Настройки ===== -->
+<div class="ov" id="settings" hidden>
+  <div class="card small" role="dialog" aria-labelledby="setTitle">
+    <h2 id="setTitle">Настройки</h2>
+    <fieldset class="q">
+      <legend>Графика <small id="qNow"></small></legend>
+      <label><input type="radio" name="q" value="auto"> Авто: подстроится под устройство</label>
+      <label><input type="radio" name="q" value="low"> Низкая: без света и частиц</label>
+      <label><input type="radio" name="q" value="mid"> Средняя: свет и тени</label>
+      <label><input type="radio" name="q" value="high"> Высокая: всё сразу</label>
+    </fieldset>
+    <button class="big alt" id="sndBtn" type="button" aria-pressed="true">Звук: вкл</button>
+    <button class="big alt" id="setResult" type="button">Посмотреть итог</button>
+    <button class="big" id="setClose" type="button">Готово</button>
+    <button class="link-btn" id="setReset" type="button">Сбросить прогресс</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<noscript>Для игры включи JavaScript и обнови страницу.</noscript>
+</body>
+</html>

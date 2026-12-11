@@ -748,6 +748,7 @@ function progress() { if (S.target) return Math.min(dirStats(S.target).n, 2); re
 function readyForResult() { return !!S.target && dirStats(S.target).n >= 2; }
 const C = () => S.career || {};
 const needsOrder = () => !C().order && !C().vacancies;
+const needsOpening = () => !!C().order && !C().opening && !C().vacancies;
 const needsReply = () => !!C().vacancies && !C().reply && !C().cv;
 function step() { if (!S.talked.sasha || !readyForResult()) return 1; if (!C().vacancies || needsReply()) return 2; if (!C().cv) return 3; if (!C().interview) return 4; return 5; }
 const mentorIns = w => ({ timur: "Тимуром", lera: "Лерой", dasha: "Дашей", misha: "Мишей" })[w];
@@ -755,6 +756,7 @@ function questText() {
   const st = step(), tgt = S.target, d = tgt && WORLD_DIRECTIONS[tgt];
   if (!S.talked.sasha) return room.id === "hall" ? "Подойди к Саше — он в центре" : "Вернись в холл к Саше";
   if (st === 2 && needsOrder()) return room.id === tgt ? "Заказ для фестиваля ждёт у наставника" : `За заказом иди в «${d.room}»`;
+  if (st === 2 && needsOpening()) return room.id === "hall" ? "Фестиваль начался! Поговори с Сашей" : "Фестиваль начался! Возвращайся в холл";
   if (st === 2 && needsReply()) return "На доске вакансий пришли два ответа";
   if (st === 2 && room.id === tgt && !S.talked[d.mentor + "_job"]) return `Шаг 1 пройден! Поговори с ${mentorIns(d.mentor)}`;
   if (st === 2) return room.id === "hall" ? "Шаг 2: найди работу — доска «Вакансии» слева" : "Шаг 2: вернись в холл к доске вакансий";
@@ -790,6 +792,7 @@ function goal() {
   const back = () => find("back"), st = step();
   if (!S.talked.sasha) return room.id === "hall" ? find("npc_sasha") : back();
   if (st === 2 && needsOrder()) return room.id === "hall" ? find("door_" + tgt) : room.id === tgt ? find("npc_" + mentorOf(tgt)) : back();
+  if (st === 2 && needsOpening()) return room.id === "hall" ? find("npc_sasha") : back();
   if (st === 2 && !needsReply() && room.id === tgt && !S.talked[WORLD_DIRECTIONS[tgt].mentor + "_job"]) return find("npc_" + WORLD_DIRECTIONS[tgt].mentor);
   if (st === 2) return room.id === "hall" ? find("car_vacancies") : back();
   if (st === 3) return room.id === "hall" ? find("car_cv") : back();
@@ -838,6 +841,7 @@ const ACT = {
       await say("sasha", `Сначала забери заказ для фестиваля. Наставник ждёт тебя в «${WORLD_DIRECTIONS[S.target].room}».`);
       return;
     }
+    if (o.task === "vacancies" && needsOpening()) { await say("sasha", "Фестиваль уже начался. Сначала подойди ко мне в холле — нужна твоя помощь."); return; }
     if (o.task === "vacancies" && needsReply()) { await mgRun("reply"); return; }
     if (C()[o.task]) { const i = await choose(sp.station, `${sp.name}: уже готово. Пройти ещё раз?`, ["Да", "Нет"]); if (i !== 0) return; }
     $("dlg").hidden = true;
@@ -864,6 +868,14 @@ async function sashaTalk() {
     const i = await choose("sasha", `Тебе больше всего понравилось: «${d.name}». Пойдёшь туда разобраться подробнее?`, ["Да, идём!", "Ещё похожу"]);
     if (i === 0) { S.target = td; S.recommended = td; await say("sasha", `Отлично! Дверь «${d.room}» подсвечена.`); }
     return;
+  }
+  if (C().order && !C().opening) {
+    const opening = FESTIVAL_OPENING[S.target];
+    if (opening) {
+      const i = await choose("sasha", opening.call, ["Помогу с открытием", needsOpening() ? "Чуть позже" : "Продолжить свой маршрут"]);
+      if (i === 0) { $("dlg").hidden = true; await mgRun("opening"); return; }
+      if (needsOpening()) return;
+    }
   }
   const sp0 = step();
   if (sp0 === 2) {
@@ -897,7 +909,7 @@ async function mentorTalk(dir) {
         $("dlg").hidden = true;
         if (await mgRun("order")) {
           S.talked[who + "_job"] = true;
-          await say(who, required ? "Работу забрали на фестиваль. Этот заказ можно использовать в резюме. Теперь загляни на доску вакансий в холле." : "Заказ сохранён в итогах. Можешь продолжить свой маршрут.");
+          await say(who, "Работу забрали на фестиваль. Иди в холл к Саше и посмотри, как проходит открытие.");
         }
         return;
       }
@@ -937,6 +949,9 @@ function miniGameSpec(sid, ctx) {
     const order = FESTIVAL_ORDERS[S.target];
     return { ...order, career: true, step: 1, type: "order-work" };
   }
+  if (sid === "opening") {
+    return { ...FESTIVAL_OPENING[S.target], name: "Фестиваль начался", career: true, step: 1, type: "festival-opening" };
+  }
   if (sid === "reply") {
     return { name: "Два ответа на отклик", brief: "Компания «Старт» и команда «Первый выход» готовы обсудить пробную смену. Ты можешь задать обоим два вопроса.", career: true, step: 2, type: "offer-chat" };
   }
@@ -953,13 +968,16 @@ function miniGameSpec(sid, ctx) {
 function mgRun(sid) {
   return new Promise(resolve => {
     const ctx = careerCtx(), sp = miniGameSpec(sid, ctx), d = sp.career ? null : WORLD_DIRECTIONS[sp.dir];
-    const who = sp.career ? (S.target ? WORLD_DIRECTIONS[S.target].mentor : "sasha") : d.mentor;
+    const who = sid === "opening" ? "sasha" : sp.career ? (S.target ? WORLD_DIRECTIONS[S.target].mentor : "sasha") : d.mentor;
     MG = { sid, sp, mistakes: 0, hints: 0, state: null, resolve, done: false, rated: false, ctx };
     $("mgKicker").textContent = sp.career ? `Шаг ${sp.step} из 4 · как в модуле «Старт карьеры»` : `Шаг 1 из 4 · Проба · ${d.name}`;
     const how = { tune: ["sliders", "Двигай ползунки → смотри на картинку → «Проверить»"], order: ["tap", "Нажимай шаги по порядку: сначала первый"], compose: ["tap", "Выбери по одному варианту в каждой строке → «Готово»"], choose: ["tap", "Выбери, как ты поступишь"], grid: ["tap", "Собери команды → «Запуск»"], judge: ["tap", "У каждой вакансии выбери: настоящая или подозрительная → «Проверить»"], cv: ["tap", "Заполни каждую строку → «Готово»"], "order-work": ["tap", "Две практические задачи фестиваля"], "offer-chat": ["chat", "Задай два вопроса и сравни ответы"] }[sp.type];
-    $("mgHow").innerHTML = KB_ICONS.svg(how[0]) + esc(how[1]);
-    $("mgSite").hidden = !sp.career;
+    $("mgHow").hidden = !how;
+    $("mgHow").innerHTML = how ? KB_ICONS.svg(how[0]) + esc(how[1]) : "";
+    $("mgSite").hidden = !sp.career || sid === "opening";
     $("mgTitle").textContent = sp.name;
+    const briefLabel = $("mgBrief").previousElementSibling;
+    if (briefLabel) briefLabel.textContent = "Задание:";
     $("mgBrief").textContent = sp.brief;
     $("mgImg").src = `${WORLD_PEOPLE[who].portrait}.png`;
     $("mgMsg").textContent = ""; $("mgMsg").className = "msg";
@@ -988,6 +1006,16 @@ $("mgClose").addEventListener("click", mgClose);
 function mgMsg(text, kind = "") { const el = $("mgMsg"); el.textContent = text; el.className = "msg " + kind; if (kind === "bad") { const c = $("mg").querySelector(".mg-card"); c.classList.remove("shake"); void c.offsetWidth; c.classList.add("shake"); } }
 function mgBtn(parent, label, cls, fn) { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; b.addEventListener("click", fn); parent.appendChild(b); return b; }
 function mgFail(msg) { MG.mistakes++; beep(180, .15, "sawtooth", .035); mgMsg(msg, "bad"); }
+function finishCareer(extra) {
+  const { sid, mistakes } = MG;
+  S.career = S.career || {};
+  S.career[sid] = { mistakes, at: Date.now(), ...extra };
+  if (S.drafts) {
+    delete S.drafts[sid];
+    if (sid === "order") delete S.drafts.festival;
+  }
+  MG.rated = true; mgClose(); afterCareer(sid);
+}
 function mgSuccess(text, extra) {
   if (!MG || MG.done) return;
   MG.done = true; chime();
@@ -995,15 +1023,7 @@ function mgSuccess(text, extra) {
   const ctl = $("mgAct"); ctl.innerHTML = "";
   if (MG.sp.career) {
     $("mgCtl").querySelectorAll("button,input").forEach(el => el.disabled = true);
-    const b = mgBtn(ctl, "Дальше ▸", "big", () => {
-      S.career = S.career || {};
-      S.career[MG.sid] = { mistakes: MG.mistakes, at: Date.now(), ...(extra || {}) };
-      if (S.drafts) {
-        delete S.drafts[MG.sid];
-        if (MG.sid === "order") delete S.drafts.festival;
-      }
-      MG.rated = true; const sid = MG.sid; mgClose(); afterCareer(sid);
-    });
+    const b = mgBtn(ctl, "Дальше ▸", "big", () => finishCareer(extra));
     setTimeout(() => b.focus(), 60);
     return;
   }
@@ -1041,6 +1061,7 @@ function careerCtx() {
 }
 function afterCareer(sid) {
   refreshHud(); save();
+  if (sid === "opening") setTimeout(() => toast("Фестиваль открыт! Доска вакансий слева", "check"), 300);
   if (sid === "reply") setTimeout(() => toast("Условия уточнили. Теперь резюме — стол справа", "check"), 300);
   if (sid === "cv") setTimeout(() => toast(`Резюме готово! Иди на собеседование к ${nameDat(WORLD_DIRECTIONS[S.target].mentor)}`, "check"), 300);
   if (sid === "interview") setTimeout(showResult, 250);
@@ -1307,14 +1328,330 @@ const FESTIVAL_PLAY = {
 
 mgCv.addEventListener("click", event => {
   const m = MG;
-  if (m?.sid !== "order" || m.state?.phase !== "play") return;
+  if (!m || m.state?.phase !== "play" || !["order", "opening"].includes(m.sid)) return;
   const rect = mgCv.getBoundingClientRect();
+  const x = (event.clientX - rect.left) * 320 / rect.width;
+  const y = (event.clientY - rect.top) * 200 / rect.height;
+  if (m.sid === "opening") {
+    OPENING_PLAY[S.target].tap?.(m, x, y);
+    return;
+  }
   const level = FESTIVAL_GAMES[S.target][m.state.round];
-  FESTIVAL_PLAY[S.target].tap?.(m.state.value, level, (event.clientX - rect.left) * 320 / rect.width, (event.clientY - rect.top) * 200 / rect.height);
+  FESTIVAL_PLAY[S.target].tap?.(m.state.value, level, x, y);
   m.updatePractice?.();
 });
 
+function festivalStage(c, title) {
+  H.sky(c, 320, 200, "#efe7ff", "#d9cbf7");
+  H.box(c, 7, 7, 306, 186, "#fcf4e3", 9);
+  c.strokeStyle = "#b69acf"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(15, 17); c.quadraticCurveTo(160, 39, 305, 17); c.stroke();
+  for (let i = 0; i < 10; i++) {
+    const x = 26 + i * 29, y = 16 + 12 * Math.sin(i / 9 * Math.PI);
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + 13, y + 1); c.lineTo(x + 5, y + 10); c.closePath();
+    c.fillStyle = ["#ff8fb8", "#ffd166", "#c9f47b", "#a98bff"][i % 4]; c.fill();
+  }
+  if (title) H.text(c, title, 160, 51, 13, INK, "center", "900");
+}
+
+function openingGuest(c, x, y, i, moving) {
+  c.save(); c.translate(x, y); c.scale(.72, .72);
+  drawPerson(c, 0, 0, HEROES[(i + 1) % HEROES.length], { face: moving ? "right" : "down", moving, walk: t * 9 + i }, t);
+  c.restore();
+}
+
+function openingPath(c, points, color, width) {
+  c.beginPath(); c.moveTo(...points[0]); points.slice(1).forEach(p => c.lineTo(...p));
+  c.lineCap = "round"; c.lineJoin = "round"; c.lineWidth = width; c.strokeStyle = color; c.stroke();
+}
+
+function openingFeedback(m, ok, text) {
+  m.state.note = text;
+  m.state.warning = !ok;
+  if (ok) { m.state.phase = "ready"; chime(); }
+  else { mgFail(text); m.state.mistakes = m.mistakes; }
+  save(); m.renderOpening(true);
+}
+
+const SIGN_X = [98, 168, 244], SIGN_Y = 143;
+const SIGN_STOPS = [[98, 100], [168, 100], [244, 100]];
+function guestPath(value, first = 0) {
+  const points = [[first ? SIGN_X[first - 1] + 15 : 30, SIGN_Y]];
+  for (let index = first; index < SIGN_X.length; index++) {
+    points.push([SIGN_X[index], SIGN_Y]);
+    if (value.signs[index] === 0) return { points: [...points, SIGN_STOPS[index]], stop: index };
+  }
+  return { points: [...points, [284, SIGN_Y], [284, 165]], stop: -1 };
+}
+const TEAM_NAMES = ["Саша", "Даша"], OPENING_POSTS = ["Вход", "Развилка", "Дверь зала"];
+const OPENING_CROWD = [
+  { needed: [0,2], text: "Семьи ищут вход, а зал уже открывают для первой группы." },
+  { needed: [0,1], text: "К входу подошли новые гости. На развилке спрашивают дорогу." },
+  { needed: [1,2], text: "Новая группа уже внутри. Помоги у развилки и у двери зала." },
+];
+const STAND_GRID = ["####..", "###...", ".....#", "..####"];
+const STAND_GOAL = [[4,0],[4,1]], STAND_ORIGIN = [64,59], STAND_CELL = 32;
+const STAND_DELTA = [[1,0],[0,1],[-1,0],[0,-1]];
+function standCells(pos, turn) {
+  const [dx,dy] = STAND_DELTA[turn];
+  return [pos, [pos[0]+dx,pos[1]+dy]];
+}
+function carryStand(m, dx, dy, rotation = 0) {
+  const value = m.state.value, pos = [value.pos[0]+dx,value.pos[1]+dy], angle = (value.turn + rotation + 4) % 4;
+  if (!standCells(pos, angle).every(([x,y]) => STAND_GRID[y]?.[x] === ".")) {
+    mgMsg("Стойка задевает коробки или стену. Попробуй сдвинуться либо повернуть её на свободном месте.");
+    return;
+  }
+  value.pos = pos; value.turn = angle; mgMsg(""); blip(); save();
+}
+
+const OPENING_PLAY = {
+  design: {
+    fresh: () => ({ signs: [0,0,1], lastRun: null }),
+    controls(m, parent, actions) {
+      const value = m.state.value;
+      const update = () => buttons.forEach((button,i) => {
+        button.textContent = `Стрелка ${i+1} ${value.signs[i] ? "→ прямо" : "↑ вверх"}`;
+        button.setAttribute("aria-label", `Стрелка ${i+1}: ${value.signs[i] ? "прямо" : "вверх"}. Поменять направление`);
+      });
+      m.flipSign = index => { value.signs[index] = 1 - value.signs[index]; value.lastRun = null; mgMsg(""); blip(); save(); update(); };
+      const group = practiceGroup(parent, "Переставь указатели");
+      const buttons = value.signs.map((_,i) => mgBtn(group, "", "seg-btn", () => m.flipSign(i)));
+      update();
+      mgBtn(actions, "Впустить гостей", "big", () => {
+        value.lastRun = [0,1,2].map(first => guestPath(value,first).stop);
+        m.animationStart = t;
+        const passed = value.lastRun.filter(stop => stop === 2).length;
+        const wrong = value.lastRun.find(stop => stop !== 2);
+        const where = wrong === 0 ? "к стойке информации" : wrong === 1 ? "к старому залу" : "в боковой проход";
+        const sign = wrong === -1 ? 3 : wrong+1;
+        openingFeedback(m, passed === 3, passed === 3 ? "Все три гостя нашли новый зал." : `${passed} из 3 гостей дошли. Кто-то ушёл ${where}. Проверь стрелку ${sign}.`);
+      });
+    },
+    tap(m, x, y) {
+      const index = SIGN_X.findIndex(center => Math.abs(x-center) < 20);
+      if (index >= 0 && y > 115 && y < 175) m.flipSign(index);
+    },
+    draw(c, m) {
+      const value = m.state.value;
+      festivalStage(c, "Куда идут гости?");
+      openingPath(c, [[27,SIGN_Y],[284,SIGN_Y],[284,165]], "#e6d6ee", 20);
+      SIGN_STOPS.forEach(([x,y]) => openingPath(c, [[x,SIGN_Y],[x,y]], "#e6d6ee", 17));
+      ["Стойка", "Старый зал", "Новый зал"].forEach((label,i) => {
+        H.box(c, SIGN_X[i]-33, 65, 66, 34, i === 2 ? "#c9f47b" : "#e5d7f0", 5);
+        H.text(c, label, SIGN_X[i], 85, 10, INK, "center", "800");
+      });
+      SIGN_X.forEach((x,i) => {
+        H.box(c,x-13,122,26,23,"#ffd166",5,1.5);
+        H.text(c,value.signs[i] ? "→" : "↑",x,139,15,INK,"center","900");
+        H.text(c,String(i+1),x,166,10,INK,"center","900");
+      });
+      for (let i=0;i<3;i++) {
+        const path = guestPath(value,i).points;
+        if (!value.lastRun) { openingGuest(c,path[0][0]-i*8,187,i,false); continue; }
+        const progress = reduce ? path.length-1 : clamp((t-(m.animationStart ?? t)-i*.18)*2.2,0,path.length-1);
+        const j = Math.floor(progress), a = path[j], b = path[j+1] || a, q = progress-j;
+        openingGuest(c,a[0]+(b[0]-a[0])*q-i*8,a[1]+(b[1]-a[1])*q+12+(i%2)*7,i,q>0);
+      }
+    },
+  },
+  code: {
+    fresh: () => ({ cancelled: false, booked: ["Илья", "Соня"], waiting: ["Аня", "Даша", "Макс"], invited: null, log: "Илья сообщил, что не придёт." }),
+    controls(m, parent, actions) {
+      const value = m.state.value;
+      const group = practiceGroup(parent, "Управление записью");
+      const remove = mgBtn(group, "Отметить отмену Ильи", "seg-btn", () => {
+        value.cancelled = true; value.booked = value.booked.filter(name => name !== "Илья");
+        m.state.note = "";
+        value.log = "Место освободилось. Кому предложить его дальше?"; save(); m.renderOpening(true);
+      });
+      remove.disabled = value.cancelled;
+      const waiting = practiceGroup(parent, "Очередь ожидания");
+      for (const guest of value.waiting) {
+        const b = mgBtn(waiting, `Пригласить: ${guest}`, "seg-btn", () => {
+          if (value.booked.length >= 2) { openingFeedback(m, false, "Места ещё заняты. Сначала отметь отмену Ильи."); return; }
+          if (guest !== value.waiting[0]) { openingFeedback(m, false, `Первой в очереди сейчас ${value.waiting[0]}. Предложи место по порядку.`); return; }
+          value.invited = guest; value.log = `${guest} получил(а) приглашение. Проверь ответ перед следующим шагом.`;
+          m.state.note = ""; blip(); save(); m.renderOpening(true);
+        });
+        b.disabled = !!value.invited;
+      }
+      if (value.invited) mgBtn(actions, "Посмотреть ответ", "big", () => {
+        const guest = value.invited;
+        value.invited = null; value.waiting.shift();
+        if (guest === "Аня") {
+          value.log = "Аня не успевает и отказалась. Место всё ещё свободно.";
+          m.state.note = ""; save(); m.renderOpening(true); return;
+        }
+        value.booked.push(guest);
+        value.log = `${guest} подтверждает участие. Мест больше нет.`;
+        openingFeedback(m, true, "Даша получила место по очереди. Теперь в зале два гостя, как и было запланировано.");
+      });
+    },
+    draw(c, m) {
+      const value = m.state.value;
+      festivalStage(c, "Список у двери зала");
+      H.box(c, 20, 63, 130, 79, "#fffaf0", 6); H.box(c, 161, 63, 139, 79, "#fffaf0", 6);
+      H.text(c, `Места ${value.booked.length}/2`, 32, 82, 11, INK, "left", "900");
+      H.text(c, "В ожидании", 173, 82, 11, INK, "left", "900");
+      for (let n=0;n<3;n++) {
+        if(n<2) H.text(c,value.booked[n] || "Свободно",32,101+n*15,11,value.booked[n] ? INK : "#6b4c91","left");
+        if(value.waiting[n]) H.text(c,value.waiting[n]===value.invited ? `${value.waiting[n]} — ждём ответ` : value.waiting[n],173,101+n*15,10,INK,"left");
+      }
+      c.fillStyle = INK; c.textAlign = "left"; c.font = "700 10px system-ui";
+      H.wrap(c, value.log, 21, 161, 276, 12);
+    },
+  },
+  people: {
+    fresh: () => ({ wave: 0, posts: [null,null], last: null }),
+    controls(m, parent, actions) {
+      const value = m.state.value, crowd = OPENING_CROWD[value.wave];
+      for (const [i,name] of TEAM_NAMES.entries()) {
+        const opts = practiceGroup(parent, `Куда поставить ${name === "Саша" ? "Сашу" : "Дашу"}?`);
+        OPENING_POSTS.forEach((post,j) => {
+          const b = mgBtn(opts, post, "seg-btn", () => {
+            if (value.posts[1-i] === j) value.posts[1-i] = null;
+            value.posts[i] = j; value.last = null; m.state.note = ""; blip(); save(); m.renderOpening();
+            optsFocus();
+          });
+          b.setAttribute("aria-pressed", value.posts[i] === j);
+        });
+        const optsFocus = () => parent.querySelectorAll("button")[i * OPENING_POSTS.length + value.posts[i]]?.focus();
+      }
+      const clue = document.createElement("p"); clue.className = "situ"; clue.textContent = crowd.text; parent.prepend(clue);
+      mgBtn(actions, `Принять группу ${value.wave+1} из 3`, "big", () => {
+        if (value.posts.includes(null)) { mgMsg("Назначь место обоим помощникам."); return; }
+        const missed = crowd.needed.find(post => !value.posts.includes(post));
+        if (missed != null) {
+          value.last = { ok: false, missed };
+          m.animationStart = t;
+          openingFeedback(m, false, `Точка «${OPENING_POSTS[missed]}» осталась пустой, там задержались гости. Поменяй расстановку для этой группы.`);
+          return;
+        }
+        value.last = { ok: true }; m.animationStart = t;
+        if (value.wave === OPENING_CROWD.length-1) openingFeedback(m, true, "Все три группы в зале. У входа свободно, можно начинать.");
+        else {
+          value.wave++; m.state.note = "Эта группа прошла. Посмотри, где теперь нужна помощь.";
+          m.state.warning = false;
+          save(); m.renderOpening(true);
+        }
+      });
+    },
+    draw(c, m) {
+      const value = m.state.value;
+      festivalStage(c, `Группа ${value.wave+1} из ${OPENING_CROWD.length}`);
+      const needed = OPENING_CROWD[value.wave].needed;
+      OPENING_POSTS.forEach((post,i) => {
+        const x = 14+i*100, assigned = value.posts.indexOf(i);
+        const missed = value.last?.missed === i;
+        H.box(c,x,67,92,105,missed ? "#ffc2b5" : needed.includes(i) ? "#ffe9b0" : "#e8dff5",6);
+        H.text(c,post,x+46,86,10,INK,"center","900");
+        if (assigned >= 0) {
+          const who = assigned === 0 ? "sasha" : "dasha";
+          drawPerson(c,x+46,145,WORLD_PEOPLE[who].look,{face:"down"},t);
+        }
+        H.text(c,assigned<0 ? "Свободно" : TEAM_NAMES[assigned],x+46,163,10,INK,"center","800");
+      });
+      if (value.last) for (let i=0;i<3;i++) {
+        const p = reduce ? 1 : clamp((t-(m.animationStart ?? t)-i*.15)*1.5,0,1);
+        const dest = value.last.ok ? 260 : 58 + value.last.missed*100;
+        openingGuest(c,26+(dest-26)*p-i*12,183,i,p<1);
+      }
+    },
+  },
+  craft: {
+    fresh: () => ({ pos:[0,2], turn:0, tested:false }),
+    controls(m, parent, actions) {
+      const group = practiceGroup(parent, "Передвинуть стойку");
+      for (const [label, dx, dy] of routeDirections) mgBtn(group,label,"seg-btn",()=>carryStand(m,dx,dy));
+      const turn = practiceGroup(parent, "Повернуть вокруг отмеченного края");
+      mgBtn(turn,"↶ Повернуть влево","seg-btn",()=>carryStand(m,0,0,-1));
+      mgBtn(turn,"↷ Повернуть вправо","seg-btn",()=>carryStand(m,0,0,1));
+      mgBtn(turn,"Вернуть к началу","seg-btn",()=>{
+        m.state.value = OPENING_PLAY.craft.fresh(); m.state.note = ""; save(); m.renderOpening(true);
+      });
+      mgBtn(actions,"Проверить проход","big",()=>{
+        const value = m.state.value, cells = standCells(value.pos,value.turn);
+        value.tested = STAND_GOAL.every(goal=>cells.some(cell=>sameCell(goal,cell)));
+        openingFeedback(m,value.tested,value.tested ? "Стойка на месте. Гости проходят мимо, не задевая табличку." : "Поставь оба конца стойки на зелёные клетки. Тогда проход останется свободным.");
+      });
+    },
+    tap(m,x,y) {
+      const [cx,cy] = m.state.value.pos;
+      const tx = Math.floor((x-STAND_ORIGIN[0])/STAND_CELL), ty = Math.floor((y-STAND_ORIGIN[1])/STAND_CELL);
+      if (Math.abs(tx-cx)+Math.abs(ty-cy)===1) carryStand(m,tx-cx,ty-cy);
+    },
+    draw(c,m) {
+      const value = m.state.value, cells = standCells(value.pos,value.turn);
+      festivalStage(c, "Путь таблички к новому входу");
+      for (let y=0;y<STAND_GRID.length;y++) for (let x=0;x<STAND_GRID[y].length;x++) {
+        const left=STAND_ORIGIN[0]+x*STAND_CELL, top=STAND_ORIGIN[1]+y*STAND_CELL;
+        const wall=STAND_GRID[y][x]==="#", goal=STAND_GOAL.some(g=>sameCell(g,[x,y]));
+        H.box(c,left+1,top+1,STAND_CELL-2,STAND_CELL-2,wall?"#dbc0a0":goal?"#c9f47b":"#fffaf0",4,1);
+        if (wall) {
+          H.box(c,left+8,top+8,19,19,"#be8d5a",2,1);
+          openingPath(c,[[left+9,top+25],[left+25,top+9]],"#e1ba86",2);
+        }
+        else if(goal) H.icon(c,"flag",left+STAND_CELL/2,top+STAND_CELL/2,16);
+      }
+      const centers = cells.map(([x,y])=>[STAND_ORIGIN[0]+(x+.5)*STAND_CELL,STAND_ORIGIN[1]+(y+.5)*STAND_CELL]);
+      openingPath(c,centers,"#2a2350",28); openingPath(c,centers,"#a98bff",23);
+      H.circle(c,centers[0][0],centers[0][1],5,"#ffd166",1);
+      H.icon(c,"poster",centers[1][0],centers[1][1],19);
+      if (value.tested) H.icon(c,"check",289,109,25);
+    },
+  },
+};
+
 const TEMPLATES = {
+  "festival-opening": {
+    init(m) {
+      const direction = S.target, play = OPENING_PLAY[direction];
+      const draft = m.state = draftFor(m.sid, { phase: "play", value: play.fresh(), note: "", warning: false, mistakes: 0 });
+      m.mistakes = draft.mistakes;
+      m.animationStart = t;
+      const controls = $("mgCtl"), actions = $("mgAct");
+      const brief = $("mgBrief"), briefLabel = brief.previousElementSibling;
+      m.renderOpening = (moveFocus = false) => {
+        controls.replaceChildren(); actions.replaceChildren();
+        $("mgKicker").textContent = "Фестиваль начался";
+        $("mgTitle").textContent = draft.phase === "finished" ? "Фестиваль открыт!" : m.sp.title;
+        if (briefLabel) briefLabel.textContent = draft.phase === "question" ? "Саша:" : draft.phase === "finished" ? "Итог:" : "Задание:";
+        brief.textContent = draft.phase === "question" ? m.sp.question :
+          draft.phase === "finished" ? m.sp.evidence : m.sp.brief;
+        $("mgHow").hidden = true;
+        mgMsg(draft.note, draft.note ? (draft.warning ? "bad" : "good") : "");
+        if (draft.phase === "play") play.controls(m, controls, actions);
+        else if (draft.phase === "ready") {
+          mgBtn(actions, "Обсудить с Сашей", "big", () => {
+            draft.phase = "question"; draft.note = ""; save(); m.renderOpening(true);
+          });
+        } else if (draft.phase === "question") {
+          const options = document.createElement("div"); options.className = "pick-col"; controls.appendChild(options);
+          m.sp.answers.forEach((text, index) => mgBtn(options, text, "pick", () => {
+            draft.answer = index; draft.phase = "finished";
+            draft.note = m.sp.feedback; draft.warning = false; m.animationStart = t;
+            chime(); save(); m.renderOpening(true);
+          }));
+        } else {
+          mgBtn(actions, "Вернуться в холл", "big", () => finishCareer({ dir: direction, answer: draft.answer }));
+        }
+        if (moveFocus) (actions.querySelector("button") || controls.querySelector("button"))?.focus();
+      };
+      m.renderOpening();
+    },
+    draw(c, m) {
+      if (m.state.phase !== "finished") { OPENING_PLAY[S.target].draw(c,m); return; }
+      festivalStage(c);
+      const colors = ["#ff8fb8", "#ffd166", "#a98bff", "#c9f47b"];
+      const elapsed = clamp((t-(m.animationStart ?? t))*1.6,0,1);
+      for (let i=0;i<20;i++) {
+        const x = 25 + i*47%270, y = 62 + i*27%75, dy = reduce ? 0 : elapsed*12;
+        H.fill(c,x,y+dy,4,7,colors[i%colors.length],2);
+      }
+      H.icon(c,"party",160,108,58);
+      for (let i=0;i<3;i++) openingGuest(c,108+i*52,172,i,false);
+    },
+  },
   "order-work": {
     init(m) {
       const direction = S.target;
@@ -1698,9 +2035,11 @@ function showResult() {
   $("resRows").innerHTML = R0.rows.map(({ sp: s, p }) => `<tr><td>${esc(s.name)}<small>${esc(WORLD_DIRECTIONS[s.dir].name)}</small></td><td>${KB_ICONS.svg(["face-meh", "face-ok", "face-love"][p.rating])}</td><td>${p.mistakes === 0 ? "без ошибок" : "ошибок: " + p.mistakes}</td></tr>`).join("");
   const c0 = C(), v = c0.vacancies, cv = c0.cv, iv = c0.interview;
   const work = c0.order && FESTIVAL_ORDERS[c0.order.dir];
+  const opening = c0.opening && FESTIVAL_OPENING[c0.opening.dir];
   const reply = c0.reply ? (c0.reply.accepted ? "запросил(а) условия письменно" : "взял(а) паузу") : "";
   $("resCareer").innerHTML = [
     `<li class="ok"><i>${KB_ICONS.svg("target")}</i><div><b>Профессия выбрана</b><small>${esc(sp.role)}${work ? " · " + esc(work.name) : ""}</small></div></li>`,
+    opening ? `<li class="ok"><i>${KB_ICONS.svg("party")}</i><div><b>Открытие фестиваля</b><small>${esc(opening.evidence)}</small></div></li>` : "",
     `<li class="${v ? "ok" : ""}"><i>${KB_ICONS.svg("clipboard")}</i><div><b>Вакансии</b><small>${v ? `верно ${v.correct} из ${v.total}${reply ? " · " + reply : ""}` : "не пройдено"}</small></div></li>`,
     `<li class="${cv ? "ok" : ""}"><i>${KB_ICONS.svg("doc")}</i><div><b>Резюме</b><small>${cv ? esc(cv.data.pos) : "не пройдено"}</small></div></li>`,
     `<li class="${iv ? "ok" : ""}"><i>${KB_ICONS.svg("handshake")}</i><div><b>Собеседование</b><small>${iv ? `${iv.score} из ${iv.max}${iv.offer ? " · есть оффер" : ""}` : "не пройдено"}</small></div></li>`,
@@ -1719,6 +2058,7 @@ $("resCopyCv").addEventListener("click", async () => { try { await navigator.cli
 function reportHtml() {
   const R0 = resultData(), sp = SPECS[R0.ts], info = SPEC_INFO[R0.ts];
   const work = C().order && FESTIVAL_ORDERS[C().order.dir];
+  const opening = C().opening && FESTIVAL_OPENING[C().opening.dir];
   const rows = R0.rows.map(({ sp: s, p }) => `<tr><td>${esc(s.name)}</td><td>${esc(WORLD_DIRECTIONS[s.dir].name)}</td><td>${["не моё", "нормально", "интересно"][p.rating]}</td><td>${p.mistakes}</td></tr>`).join("");
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Отчёт «Кем быть?»</title>
 <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#211e31;line-height:1.5}h1{font-size:26px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px 8px;text-align:left}.card{background:#f5f0ff;border-radius:12px;padding:12px 16px;margin:12px 0}</style>
@@ -1728,6 +2068,7 @@ function reportHtml() {
 <p><b>Хочу:</b> ${esc(R0.want)}.</p><p><b>Могу:</b> ${esc(R0.can)}.</p><p><b>Надо:</b> ${esc(info.need)}</p><p><b>Первое задание:</b> ${esc(info.task)}</p></div>
 ${C().cv ? `<h3>Моё резюме</h3><pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px">${esc(cvText())}</pre>` : ""}
 ${work ? `<p><b>Заказ для фестиваля:</b> ${esc(work.name)}. ${esc(work.evidence)}</p>` : ""}
+${opening ? `<p><b>Открытие фестиваля:</b> ${esc(opening.evidence)}</p>` : ""}
 ${C().reply ? `<p><b>Ответ работодателю:</b> ${C().reply.accepted ? "Запросил(а) условия письменно." : "Взял(а) паузу."}</p>` : ""}
 ${C().interview ? `<p><b>Собеседование:</b> ${C().interview.score} из ${C().interview.max}${C().interview.offer ? " — оффер на стажировку" : ""}</p>` : ""}
 ${C().vacancies ? `<p><b>Вакансии:</b> верно ${C().vacancies.correct} из ${C().vacancies.total}</p>` : ""}
@@ -1857,7 +2198,7 @@ function npcFace(o) {
   return Math.abs(dx) > Math.abs(dy) * 1.2 ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
 }
 function isHot(o) {
-  if (o.kind === "npc") { if (o.who === "sasha") return !S.talked.sasha || (!S.target && triedDirs().length >= 3); return !S.talked[o.who] || (S.target === room.id && ((step() === 2 && !S.talked[o.who + "_job"]) || step() === 4)); }
+  if (o.kind === "npc") { if (o.who === "sasha") return !S.talked.sasha || needsOpening() || (!S.target && triedDirs().length >= 3); return !S.talked[o.who] || (S.target === room.id && ((step() === 2 && !S.talked[o.who + "_job"]) || step() === 4)); }
   if (o.kind === "door") return S.talked.sasha && S.target === o.dir && (step() === 1 || step() === 4 || step() === 2 && needsOrder());
   return false;
 }
@@ -1909,6 +2250,10 @@ function render() {
     const sp = sprites.get(o.id);
     if (sp) list.push({ y: o.rect.y + o.rect.h, f: () => c.drawImage(sp.cv, sp.b.x, sp.b.y, sp.b.w, sp.b.h) });
     if (o.kind === "npc") { const L = WORLD_PEOPLE[o.who].look; list.push({ y: o.rect.y + o.rect.h, f: () => drawPerson(c, o.rect.x + o.rect.w / 2, o.rect.y + o.rect.h, L, { face: o.w && o.w.moving ? o.w.face : npcFace(o), moving: !!(o.w && o.w.moving), walk: o.w ? o.w.walk : 0, phase: (o.w ? o.w.home.x : o.rect.x) * .01, talking: talking === o.who, mouth: mouth.who === o.who && mouth.open, hop: mouth.who === o.who ? mouth.hop : 0 }, t) }); }
+  }
+  if (room.id === "hall" && needsOpening()) {
+    [[6.7,7.3],[11.3,7.8],[10.7,8.6]].forEach(([x,y],i) =>
+      list.push({ y: y*T, f: () => openingGuest(c,x*T,y*T,i,false) }));
   }
   list.push({ y: P.y, f: () => drawPerson(c, P.x, P.y, HEROES[S.resume?.hero || 0], { face: P.face, walk: P.walk, moving: P.moving }, t) });
   list.sort((a, b) => a.y - b.y).forEach(d => d.f());

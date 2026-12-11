@@ -889,15 +889,19 @@ async function mentorTalk(dir) {
   }
   const st = dirStats(dir), sp0 = step();
   if (S.target === dir && st.n >= 2) {
-    if (sp0 === 2 && needsOrder()) {
-      const i = await choose(who, "Гости скоро придут, а у фестиваля ещё есть дела. Возьмёшь заказ? На собеседовании сможешь рассказать, как с ним справился.", ["Беру заказ", "Позже"]);
-      if (i !== 0) return;
-      $("dlg").hidden = true;
-      if (await mgRun("order")) {
-        S.talked[who + "_job"] = true;
-        await say(who, "Работу забрали на фестиваль. Теперь загляни на доску вакансий в холле. Этот заказ можно использовать как пример в резюме.");
+    if ((sp0 === 2 && needsOrder()) || (sp0 > 1 && !C().order?.practice && !needsOrder())) {
+      const required = needsOrder();
+      const intro = required ? "Гости скоро придут, а у фестиваля ещё есть дела. Возьмёшь заказ?" : "Хочешь попробовать две новые задачи с фестиваля?";
+      const i = await choose(who, intro, ["Беру заказ", required ? "Позже" : "Продолжить свой маршрут"]);
+      if (i === 0) {
+        $("dlg").hidden = true;
+        if (await mgRun("order")) {
+          S.talked[who + "_job"] = true;
+          await say(who, required ? "Работу забрали на фестиваль. Этот заказ можно использовать в резюме. Теперь загляни на доску вакансий в холле." : "Заказ сохранён в итогах. Можешь продолжить свой маршрут.");
+        }
+        return;
       }
-      return;
+      if (required) return;
     }
     if (sp0 === 2 && !S.talked[who + "_job"]) {
       await say(who, `Шаг 1 пройден! Тебе ближе всего «${SPECS[topSpec(dir)].name}» — профессия «${SPECS[topSpec(dir)].role}».`);
@@ -952,7 +956,7 @@ function mgRun(sid) {
     const who = sp.career ? (S.target ? WORLD_DIRECTIONS[S.target].mentor : "sasha") : d.mentor;
     MG = { sid, sp, mistakes: 0, hints: 0, state: null, resolve, done: false, rated: false, ctx };
     $("mgKicker").textContent = sp.career ? `Шаг ${sp.step} из 4 · как в модуле «Старт карьеры»` : `Шаг 1 из 4 · Проба · ${d.name}`;
-    const how = { tune: ["sliders", "Двигай ползунки → смотри на картинку → «Проверить»"], order: ["tap", "Нажимай шаги по порядку: сначала первый"], compose: ["tap", "Выбери по одному варианту в каждой строке → «Готово»"], choose: ["tap", "Выбери, как ты поступишь"], grid: ["tap", "Собери команды → «Запуск»"], judge: ["tap", "У каждой вакансии выбери: настоящая или подозрительная → «Проверить»"], cv: ["tap", "Заполни каждую строку → «Готово»"], "order-work": ["tap", "Собери первый вариант и проверь его"], "offer-chat": ["chat", "Задай два вопроса и сравни ответы"] }[sp.type];
+    const how = { tune: ["sliders", "Двигай ползунки → смотри на картинку → «Проверить»"], order: ["tap", "Нажимай шаги по порядку: сначала первый"], compose: ["tap", "Выбери по одному варианту в каждой строке → «Готово»"], choose: ["tap", "Выбери, как ты поступишь"], grid: ["tap", "Собери команды → «Запуск»"], judge: ["tap", "У каждой вакансии выбери: настоящая или подозрительная → «Проверить»"], cv: ["tap", "Заполни каждую строку → «Готово»"], "order-work": ["tap", "Две практические задачи фестиваля"], "offer-chat": ["chat", "Задай два вопроса и сравни ответы"] }[sp.type];
     $("mgHow").innerHTML = KB_ICONS.svg(how[0]) + esc(how[1]);
     $("mgSite").hidden = !sp.career;
     $("mgTitle").textContent = sp.name;
@@ -994,7 +998,10 @@ function mgSuccess(text, extra) {
     const b = mgBtn(ctl, "Дальше ▸", "big", () => {
       S.career = S.career || {};
       S.career[MG.sid] = { mistakes: MG.mistakes, at: Date.now(), ...(extra || {}) };
-      if (S.drafts) delete S.drafts[MG.sid];
+      if (S.drafts) {
+        delete S.drafts[MG.sid];
+        if (MG.sid === "order") delete S.drafts.festival;
+      }
       MG.rated = true; const sid = MG.sid; mgClose(); afterCareer(sid);
     });
     setTimeout(() => b.focus(), 60);
@@ -1048,23 +1055,13 @@ function renderMg() {
 
 function portfolioQuestions(order) {
   const changed = order.rows.find(row => order.first?.[row.key] != null && order.first[row.key] !== order.choices[row.key]);
-  const example = changed ? `«${changed.label}». Сначала ты выбрал «${changed.choices[order.first[changed.key]]}», затем — «${changed.choices[order.choices[changed.key]]}».`
+  const example = order.practice ? `«${order.name}». На фестивале ты прошёл две практические проверки.` : changed ? `«${changed.label}». Сначала ты выбрал «${changed.choices[order.first[changed.key]]}», затем — «${changed.choices[order.choices[changed.key]]}».`
     : `«${order.name}». Первый вариант прошёл проверку.`;
   return [
     { work: true, text: `${example} Как расскажешь об этом на собеседовании?`, options: [
       { t: "Покажу свой вариант, назову причину выбора и расскажу, что вышло на проверке", s: 2, r: `Это конкретный пример. ${order.why}` },
       { t: "Покажу работу и скажу, что всё получилось", s: 1, r: "Результат виден. Добавь одно своё решение и расскажи, как проверил его." },
       { t: "Скажу, что всё сделал наставник", s: 0, r: "Отметь, чем помог наставник, и отдельно расскажи, что сделал ты." },
-    ] },
-    { work: true, text: order.newCase + " Что проверишь в первую очередь?", options: [
-      { t: "Оставлю прежний вариант, ведь он уже прошёл проверку", s: 0, r: "Условия изменились. Старой проверки теперь недостаточно." },
-      { t: order.next, s: 2, r: "Ты проверяешь работу в той ситуации, в которой ею теперь будут пользоваться." },
-      { t: "Спрошу наставника, как он обычно делает, и начну с его совета", s: 1, r: "Спросить полезно. После совета стоит самому провести проверку и посмотреть на результат." },
-    ] },
-    { text: "Интервьюер просит назвать одну вещь, которую ты сделал бы по-другому в следующий раз. Что ответишь?", options: [
-      { t: "Покажу черновик раньше, чтобы осталось время что-то поправить", s: 2, r: "Это конкретный способ улучшить работу. Он пригодится и на следующем задании." },
-      { t: "Скажу, что постараюсь сделать быстрее", s: 1, r: "Скорость важна. Назови один шаг, который поможет успеть и сохранить качество." },
-      { t: "Скажу, что ничего менять не нужно", s: 0, r: "Даже удачную работу можно проверить раньше или на новом примере." },
     ] },
   ];
 }
@@ -1096,50 +1093,264 @@ function drawOrder(c, dir, order, choices, checked) {
   });
 }
 
+const POSTER_TILES = { title: "Фестиваль талантов", time: "20 мая · 15:00", place: "Актовый зал · 2 этаж" };
+const sameCell = (a, b) => a[0] === b[0] && a[1] === b[1];
+const ROUTE_ORIGIN = [50, 45], ROUTE_CELL = 44;
+const routeDirections = [["↑ Вверх", 0, -1], ["← Влево", -1, 0], ["→ Вправо", 1, 0], ["↓ Вниз", 0, 1]];
+
+function practiceGroup(parent, label) {
+  const block = document.createElement("div"); block.className = "seg";
+  const heading = document.createElement("span"); heading.className = "seg-name"; heading.textContent = label;
+  const group = document.createElement("div"); group.className = "seg-opts";
+  group.setAttribute("role", "group"); group.setAttribute("aria-label", label);
+  block.append(heading, group); parent.appendChild(block);
+  return group;
+}
+
+function posterPlace(value, row) {
+  if (!value.selected || row < 0 || row >= value.layout.length) return;
+  const from = value.layout.indexOf(value.selected);
+  if (from !== -1) value.layout[from] = value.layout[row];
+  value.layout[row] = value.selected;
+  value.selected = null;
+  blip(); save();
+}
+
+function sendTestRequest(value, level) {
+  if (value.log.length >= level.guests.length) return;
+  const name = level.guests[value.log.length];
+  const duplicate = value.unique && value.list.includes(name);
+  const full = value.limit && value.list.length >= level.capacity;
+  if (!duplicate && !full) value.list.push(name);
+  value.log.push({ name, result: duplicate ? "Повтор отклонён" : full ? "Мест нет" : "Гость записан", ok: !duplicate && !full });
+  blip(); save();
+}
+
+function moveGuest(value, level, dx, dy) {
+  const next = [value.pos[0] + dx, value.pos[1] + dy];
+  if (Math.abs(dx) + Math.abs(dy) !== 1 || next[0] < 0 || next[0] > 4 || next[1] < 0 || next[1] > 2) return;
+  if (level.blocked.some(cell => sameCell(next, cell))) { mgMsg("Здесь проход закрыт. Ищи свободную плитку."); return; }
+  value.pos = next;
+  if (sameCell(next, level.desk)) { value.visited = true; mgMsg("Маршрут уточнили. Теперь веди гостя к двери зала.", "good"); }
+  else if (sameCell(next, level.exit) && !value.visited) mgMsg("Гость дошёл до двери. Сначала ему нужно уточнить зал у стойки.");
+  blip(); save();
+}
+
+function standResult(value, level) {
+  if (value.width > level.limit) return "Края основания выходят за жёлтую зону стола. Подбери ширину.";
+  if (Math.abs(value.offset) + level.swing + 2 > value.width / 2) return "При толчке вес вышел за край опоры. Сдвинь стойку ближе к центру или расширь основание.";
+  return "";
+}
+
+const FESTIVAL_PLAY = {
+  design: {
+    fresh: () => ({ layout: [null, null, null], selected: null }),
+    controls(parent, value) {
+      const tiles = practiceGroup(parent, "Карточки");
+      const positions = practiceGroup(parent, "Позиции на афише");
+      const options = Object.entries(POSTER_TILES).map(([id, label]) => {
+        const button = mgBtn(tiles, label, "seg-btn", () => { value.selected = id; update(); blip(); save(); });
+        return [id, button];
+      });
+      const slots = ["Верхний ряд", "Средний ряд", "Нижний ряд"].map((label, index) =>
+        mgBtn(positions, label, "seg-btn", () => { posterPlace(value, index); update(); }));
+      const update = () => {
+        options.forEach(([id, button]) => button.setAttribute("aria-pressed", value.selected === id));
+        slots.forEach((button, index) => {
+          const label = ["Верхний ряд", "Средний ряд", "Нижний ряд"][index];
+          button.textContent = value.layout[index] ? `${label}: ${POSTER_TILES[value.layout[index]]}` : label;
+          button.disabled = !value.selected;
+        });
+      };
+      update();
+      return update;
+    },
+    tap(value, level, x, y) {
+      if (x >= 75 && x <= 245 && y >= 35 && y < 158) posterPlace(value, Math.floor((y - 35) / 41));
+    },
+    check(value, level) {
+      if (value.layout.includes(null)) return "Размести все три карточки. Нажми карточку и выбери ряд.";
+      return value.layout.every((tile, i) => tile === level.layout[i]) ? "" : "Проверь, что гость увидит сверху вниз. Переставь карточки и попробуй снова.";
+    },
+    draw(c, value, level, round) {
+      H.sky(c, 320, 200, "#efe3d0", "#e3d2b8");
+      H.box(c, 69, 13, 182, 174, "#2a2350", round ? 13 : 7);
+      value.layout.forEach((tile, index) => {
+        const y = 35 + index * 41;
+        H.fill(c, 80, y, 160, 36, tile && value.selected === tile ? "#d9c8ff" : tile ? "#fff3c8" : "#4d416f", 5);
+        c.font = tile === "title" ? "900 14px system-ui" : "700 12px system-ui";
+        c.fillStyle = tile ? INK : "#ede2ff"; c.textAlign = "center"; c.textBaseline = "alphabetic";
+        c.fillText(POSTER_TILES[tile] || ["Верхний ряд", "Средний ряд", "Нижний ряд"][index], 160, y + 23, 148);
+      });
+      if (round) H.fill(c, 103, 116, 114, 2, "#ff8fb8", 1);
+      H.icon(c, "star", 160, 171, 20);
+    },
+  },
+  code: {
+    fresh: (level, round) => ({ unique: !!round, limit: false, log: [], list: [] }),
+    controls(parent, value, level, round) {
+      const tools = practiceGroup(parent, "Пробные заявки");
+      const next = mgBtn(tools, "", "pick", () => { sendTestRequest(value, level); update(); });
+      const rule = mgBtn(tools, round ? "Включить ограничение мест" : "Включить защиту от повторов", "seg-btn", () => {
+        const key = round ? "limit" : "unique";
+        value[key] = !value[key]; value.log = []; value.list = []; mgMsg("Настройка изменилась. Прогони заявки заново."); blip(); save(); update();
+      });
+      const reset = mgBtn(tools, "Сбросить тест", "seg-btn", () => { value.log = []; value.list = []; mgMsg(""); save(); update(); });
+      const update = () => {
+        next.disabled = value.log.length >= level.guests.length;
+        next.textContent = next.disabled ? "Все заявки отправлены" : `Отправить заявку: ${level.guests[value.log.length]}`;
+        rule.setAttribute("aria-pressed", round ? value.limit : value.unique);
+        reset.disabled = !value.log.length;
+      };
+      update();
+      return update;
+    },
+    check(value, level) {
+      if (value.log.length !== level.guests.length) return "Сначала отправь все три пробные заявки.";
+      if (value.list.length === level.expected.length && value.list.every((name, i) => name === level.expected[i])) return "";
+      return level.capacity === 1 ? "Записалось больше одного гостя. Включи ограничение мест и запусти тест снова."
+        : "В списке повторяется имя. Включи защиту от повторов и прогони заявки заново.";
+    },
+    draw(c, value, level) {
+      H.sky(c, 320, 200, "#e5f6ff", "#cfe7f7");
+      H.box(c, 18, 19, 284, 162, "#fffaf0", 8);
+      H.text(c, "Журнал заявок", 34, 42, 13, INK, "left", "900");
+      H.text(c, `Мест: ${level.capacity}`, 286, 42, 10, INK, "right", "800");
+      level.guests.forEach((name, i) => {
+        const log = value.log[i], y = 54 + i * 31;
+        H.fill(c, 32, y, 256, 27, !log ? "#eae6f3" : log.ok ? "#d8f6ac" : "#ffe0bc", 5);
+        H.text(c, name, 41, y + 17, 12, INK, "left", "800");
+        H.text(c, log?.result || "Ожидает отправки", 279, y + 17, 10, INK, "right");
+      });
+      H.text(c, `Записались: ${value.list.join(", ") || "пока никто"}`, 34, 165, 10, INK, "left", "800");
+    },
+  },
+  people: {
+    fresh: level => ({ pos: [...level.start], visited: false }),
+    controls(parent, value, level) {
+      const pad = practiceGroup(parent, "Движение гостя");
+      for (const [label, dx, dy] of routeDirections) mgBtn(pad, label, "seg-btn", () => moveGuest(value, level, dx, dy));
+      mgBtn(pad, "Начать маршрут заново", "seg-btn", () => {
+        value.pos = [...level.start]; value.visited = false; mgMsg(""); save();
+      });
+      return () => {};
+    },
+    tap(value, level, x, y) {
+      const col = Math.floor((x - ROUTE_ORIGIN[0]) / ROUTE_CELL);
+      const row = Math.floor((y - ROUTE_ORIGIN[1]) / ROUTE_CELL);
+      moveGuest(value, level, col - value.pos[0], row - value.pos[1]);
+    },
+    check(value, level) {
+      if (!value.visited) return "Зайди на жёлтую клетку со стойкой информации.";
+      return sameCell(value.pos, level.exit) ? "" : "Теперь проведи гостя на зелёную клетку с дверью зала.";
+    },
+    draw(c, value, level) {
+      H.sky(c, 320, 200, "#efe7ff", "#d9cbf7");
+      H.text(c, value.visited ? "Зал отмечен зелёным" : "Сначала — стойка информации", 160, 28, 12, INK, "center", "900");
+      for (let row = 0; row < 3; row++) for (let col = 0; col < 5; col++) {
+        const cell = [col, row], x = ROUTE_ORIGIN[0] + col * ROUTE_CELL, y = ROUTE_ORIGIN[1] + row * ROUTE_CELL;
+        const blocked = level.blocked.some(p => sameCell(cell, p)), desk = sameCell(cell, level.desk), exit = sameCell(cell, level.exit);
+        const color = blocked ? "#a99ebd" : desk ? "#ffd166" : exit ? "#c9f47b" : "#fffaf0";
+        H.box(c, x + 2, y + 2, 40, 40, color, 5, 1.5);
+        if (blocked || desk || exit) H.icon(c, blocked ? "flag" : desk ? "chat" : "check", x + 22, y + 21, 18);
+        if (sameCell(cell, value.pos)) drawPerson(c, x + 22, y + 38, HEROES[S.resume?.hero || 0], { face: "down" }, t);
+      }
+    },
+  },
+  craft: {
+    fresh: level => ({ width: level.initial[0], offset: level.initial[1], tested: false }),
+    controls(parent, value) {
+      const makeSlider = (key, label, min, max) => {
+        const row = document.createElement("label"); row.className = "slider";
+        const name = document.createElement("span"); name.className = "sl-name"; name.textContent = label;
+        const input = document.createElement("input"); input.type = "range"; input.min = min; input.max = max; input.step = 2; input.value = value[key];
+        const number = document.createElement("output"); number.textContent = value[key];
+        input.addEventListener("input", () => { value[key] = Number(input.value); value.tested = false; number.textContent = input.value; save(); });
+        row.append(name, input, number); parent.appendChild(row);
+      };
+      makeSlider("width", "Ширина основания", 32, 96);
+      makeSlider("offset", "Положение стойки", -40, 40);
+      return () => {};
+    },
+    check(value, level) { value.tested = true; return standResult(value, level); },
+    draw(c, value, level) {
+      H.sky(c, 320, 200, "#fff4e6", "#f0d7b6");
+      H.box(c, 24, 152, 272, 25, "#c18a56", 5);
+      H.fill(c, 160 - level.limit, 153, 2 * level.limit, 8, "#ffd166", 3);
+      const half = value.width, center = 160 + value.offset * 2;
+      const unstable = value.tested && !!standResult(value, level);
+      H.box(c, 160 - half, 140, half * 2, 16, unstable ? "#ff8fb8" : "#9b6b46", 5);
+      c.save(); c.translate(center, 140);
+      if (unstable) c.rotate(value.offset < 0 ? -.19 : .19);
+      H.box(c, -5, -55, 10, 55, "#a87447", 3);
+      H.box(c, -34, -87, 68, 34, "#2a2350", 5);
+      H.text(c, "В ЗАЛ", 0, -65, 12, "#ffd166", "center", "900");
+      c.restore();
+      H.text(c, value.tested ? (unstable ? "Испытание не пройдено" : "Табличка устойчива") : "Жёлтым отмечена доступная зона", 160, 22, 12, INK, "center", "900");
+    },
+  },
+};
+
+mgCv.addEventListener("click", event => {
+  const m = MG;
+  if (m?.sid !== "order" || m.state?.phase !== "play") return;
+  const rect = mgCv.getBoundingClientRect();
+  const level = FESTIVAL_GAMES[S.target][m.state.round];
+  FESTIVAL_PLAY[S.target].tap?.(m.state.value, level, (event.clientX - rect.left) * 320 / rect.width, (event.clientY - rect.top) * 200 / rect.height);
+  m.updatePractice?.();
+});
+
 const TEMPLATES = {
   "order-work": {
     init(m) {
-      const draft = m.state = draftFor(m.sid, { choices: {}, first: null, checked: false, accepted: false, mistakes: 0 });
+      const direction = S.target;
+      const levels = FESTIVAL_GAMES[direction], game = FESTIVAL_PLAY[direction];
+      const draft = m.state = draftFor("festival", { round: 0, phase: "play", value: game.fresh(levels[0], 0), practice: [], mistakes: 0 });
       m.mistakes = draft.mistakes;
       const ctl = $("mgCtl"), act = $("mgAct");
-      const testWork = () => {
-        const missing = m.sp.rows.find(row => draft.choices[row.key] == null);
-        if (missing) { mgMsg(`Выбери вариант в строке «${missing.label}».`); return; }
-        draft.first ??= { ...draft.choices };
-        draft.checked = true;
-        const issue = m.sp.rows.find(row => draft.choices[row.key] !== row.good);
-        if (issue) { mgFail(issue.miss); draft.mistakes = m.mistakes; }
-        else { draft.accepted = true; showHandoff(); }
-        save();
-      };
-      const submit = () => mgSuccess(m.sp.passed, { dir: S.target, choices: { ...draft.choices }, first: draft.first });
-      const showHandoff = () => {
-        ctl.querySelectorAll("button").forEach(button => button.disabled = true);
-        mgMsg(m.sp.passed, "good");
-        act.innerHTML = "";
-        const b = mgBtn(act, "Передать работу наставнику", "big", submit);
-        b.focus();
-      };
-      for (const row of m.sp.rows) {
-        const group = document.createElement("div"); group.className = "seg";
-        const label = document.createElement("span"); label.className = "seg-name"; label.textContent = row.label;
-        const opts = document.createElement("div"); opts.className = "seg-opts";
-        opts.setAttribute("role", "group"); opts.setAttribute("aria-label", row.label);
-        group.append(label, opts); ctl.appendChild(group);
-        row.choices.forEach((option, i) => {
-          const b = mgBtn(opts, option, "seg-btn", () => {
-            draft.choices[row.key] = i;
-            draft.checked = false;
-            opts.querySelectorAll("button").forEach((button, j) => button.setAttribute("aria-pressed", i === j));
-            blip(); save();
+      const changePhase = phase => { draft.phase = phase; save(); render(true); };
+      const render = (moveFocus = false) => {
+        const level = levels[draft.round];
+        ctl.replaceChildren(); act.replaceChildren(); mgMsg("");
+        m.updatePractice = null;
+        $("mgTitle").textContent = level.title;
+        $("mgBrief").textContent = draft.phase === "play" ? level.brief : level.question;
+        $("mgKicker").textContent = `${m.sp.name} · ${draft.round + 1} из ${levels.length}`;
+        $("mgHow").innerHTML = KB_ICONS.svg(draft.phase === "play" ? "tap" : "chat") +
+          (draft.phase === "play" ? "Выполни задачу и проверь результат" : "Один вопрос перед следующей сценой");
+        if (draft.phase === "play") {
+          m.updatePractice = game.controls(ctl, draft.value, level, draft.round);
+          mgBtn(act, direction === "craft" ? "Испытать" : "Проверить", "big", () => {
+            const issue = game.check(draft.value, level);
+            if (issue) { mgFail(issue); draft.mistakes = m.mistakes; save(); return; }
+            changePhase("question");
           });
-          b.setAttribute("aria-pressed", draft.choices[row.key] === i);
-        });
-      }
-      if (draft.accepted) showHandoff();
-      else mgBtn(act, m.sp.check, "big", testWork);
+        } else if (draft.phase === "question") {
+          const options = document.createElement("div"); options.className = "pick-col"; ctl.appendChild(options);
+          level.answers.forEach((answer, index) => mgBtn(options, answer, "pick", () => {
+            draft.practice[draft.round] = { value: draft.value, answer: index };
+            if (index !== level.good) { m.mistakes++; draft.mistakes = m.mistakes; }
+            changePhase("feedback");
+          }));
+        } else {
+          const correct = draft.practice[draft.round].answer === level.good;
+          mgMsg(level.feedback, correct ? "good" : "");
+          const last = draft.round === levels.length - 1;
+          mgBtn(act, last ? "Передать работу наставнику" : "К следующей мини-игре", "big", () => {
+            if (last) {
+              mgSuccess(m.sp.passed, { dir: direction, practice: draft.practice });
+              return;
+            }
+            draft.round++;
+            draft.value = game.fresh(levels[draft.round], draft.round);
+            changePhase("play");
+          });
+        }
+        if (moveFocus) (ctl.querySelector("button") || act.querySelector("button"))?.focus();
+      };
+      render();
     },
-    draw(c, m) { drawOrder(c, S.target, m.sp, m.state.choices, m.state.checked); },
+    draw(c, m) { FESTIVAL_PLAY[S.target].draw(c, m.state.value, FESTIVAL_GAMES[S.target][m.state.round], m.state.round); },
   },
   "offer-chat": {
     init(m) {
@@ -1347,7 +1558,10 @@ const TEMPLATES = {
       if (sid === "interview") {
         const order = m.ctx.order;
         if (order && m.sp.steps[m.state.step]?.work) {
-          drawOrder(c, order.dir, order, order.choices, true);
+          if (order.practice?.length) {
+            const round = order.practice.length - 1;
+            FESTIVAL_PLAY[order.dir].draw(c, order.practice[round].value, FESTIVAL_GAMES[order.dir][round], round);
+          } else drawOrder(c, order.dir, order, order.choices, true);
           return;
         }
         H.sky(c, 320, 200, "#efe7ff", "#d9cbf7");
@@ -1784,7 +1998,7 @@ $("setResult").addEventListener("click", () => { $("settings").hidden = true; if
 function showMission(cb) {
   const dec = !!S.target;
   $("misStep2").textContent = dec ? "Выбери профессию" : "Выбери профессию";
-  $("misStep2s").textContent = dec ? `2 мини-игры в «${WORLD_DIRECTIONS[S.target].room}»` : "мини-игры в 3 комнатах";
+  $("misStep2s").textContent = dec ? `2 пробы в «${WORLD_DIRECTIONS[S.target].room}», затем заказ для фестиваля` : "пробы в трёх комнатах, затем заказ для фестиваля";
   $("misLead").textContent = dec ? `Узнать, кем именно тебе быть: «${S.resume.roleLabel}» — это много разных профессий` : "Узнать, какая профессия тебе подходит";
   $("misKeys").hidden = coarse; $("misTouch").hidden = !coarse;
   $("mission").hidden = false;

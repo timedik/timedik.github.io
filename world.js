@@ -884,7 +884,7 @@ async function sashaTalk() {
       if (needsOpening()) return;
     }
   }
-  if (C().opening && !C().show) {
+  if (C().opening && C().show?.version !== SHOW_VERSION) {
     const i = await choose("sasha", S.drafts?.show ? "Пульт ждёт. Продолжим выступление?" : "Гости уже в зале. Возьмёшь пульт? Сначала прогоним свет и звук, потом проведёшь два номера.", ["К пульту сцены", "Чуть позже"]);
     if (i === 0) { $("dlg").hidden = true; await mgRun("show"); return; }
     if (needsShow()) return;
@@ -1629,23 +1629,25 @@ const SHOW_PADS = [
 const SHOW_CUES = {
   open: { pad: 2, label: "Открой занавес" },
   close: { pad: 2, label: "Закрой занавес" },
-  light: { pad: 0, label: "Включи прожектор" },
-  sound: { pad: 1, label: "Дай музыку" },
-  hold: { pad: 0, label: "Держи свет до конца полосы", hold: 1.4 },
+  track: { label: "Удержи луч на танцоре", track: true },
+  beat: { pad: 1, label: "Нажимай «Звук» на каждом ударе", beat: true },
+  hold: { pad: 0, label: "Держи свет, пока артисты кланяются", hold: 1.4 },
 };
+const SHOW_VERSION = 2, SHOW_WARNING = 3, SHOW_WINDOW = 3.8, SHOW_INTERVAL = 8.6;
+const SHOW_BEATS = [0,1.15,2.3], SHOW_BEAT_TOLERANCE = .44;
 const SHOW_ROUNDS = [
-  { title: "Репетиция", intro: "Когда появится «Сейчас!», нажми указанную кнопку. На клавиатуре работают 1, 2 и 3. Саша покажет, что происходит на сцене.",
-    pace: 5.2, window: 2.2, cues: ["open","light","sound","light","sound","close"] },
-  { title: "Танцевальный номер", intro: "Танцоры меняются местами. Следи за подсказкой и включай музыку и свет, чтобы подхватить их движения.",
-    pace: 4.65, window: 1.65, cues: ["open","sound","light","sound","light","light","sound","light","sound","light","sound","light","sound","close"] },
-  { title: "Финальный поклон", intro: "Теперь на сигнал «Держи свет» зажми «Свет» или клавишу 1 до конца полосы. Артисты успеют поклониться в луче.",
-    pace: 4.55, window: 1.7, cues: ["open","light","sound","hold","light","sound","hold","sound","light","sound","hold","light","sound","light","sound","hold","close"] },
+  { title: "Репетиция", intro: "Попробуй вести прожектор ползунком и сыграть три удара на кнопке «Звук». Перед каждым действием будет обратный отсчёт.",
+    cues: ["track","beat"] },
+  { title: "Свет, звук, занавес", intro: "Пять действий за один номер. Открой занавес, поймай танцора лучом, сыграй три удара, подсвети поклон и закрой сцену. Клавиши пульта — 1, 2 и 3.",
+    cues: ["open","track","beat","hold","close"] },
 ];
-const showCueTime = (round, index) => 3.6 + index * round.pace;
+const showCueTime = (round, index) => SHOW_WARNING + index * SHOW_INTERVAL;
 const showElapsed = run => run.elapsed + (run.paused ? 0 : (performance.now() - run.start) / 1000);
+const showTarget = elapsed => 160 + Math.sin(elapsed * .78 + 1) * 62;
 
 function initStageShow(m) {
-  m.state = draftFor(m.sid, { scores: [] });
+  if (S.drafts?.show?.version !== SHOW_VERSION && S.drafts) delete S.drafts.show;
+  m.state = draftFor(m.sid, { scores: [], version: SHOW_VERSION });
   m.run = null;
   showRoundScreen(m);
 }
@@ -1661,11 +1663,12 @@ function showRoundScreen(m, completedRound = null) {
   $("mgTitle").textContent = finished ? "Зал аплодирует!" : (SHOW_ROUNDS[completedRound]?.title || next.title);
   $("mgBrief").parentElement.hidden = false;
   $("mgBrief").previousElementSibling.hidden = true;
-  $("mgBrief").textContent = finished ? "Оба номера закончились. Артисты выходят к зрителям." :
-    completedRound === null ? next.intro : "Можно повторить этот номер или перейти к следующему.";
+  $("mgBrief").textContent = finished ? "Номер окончен. Артисты кланяются зрителям." :
+    completedRound === null ? next.intro : "Репетиция закончилась. Можно выйти на сцену.";
   if (finished) {
     const scores = m.state.scores.slice(1);
     const summary = {
+      version: SHOW_VERSION,
       hits: scores.reduce((sum, item) => sum + item.hits, 0),
       total: SHOW_ROUNDS.slice(1).reduce((sum, round) => sum + round.cues.length, 0),
       best: Math.max(...scores.map(item => item.best)),
@@ -1681,10 +1684,14 @@ function showRoundScreen(m, completedRound = null) {
     m.run = null; showRoundScreen(m);
     $("mgAct").querySelector("button").focus({ preventScroll: true });
   };
-  const label = completedRound !== null ? "К следующему номеру" : completed === 0 ? "Начать репетицию" : "Начать номер";
+  const label = completedRound !== null ? "К выступлению" : completed === 0 ? "Начать репетицию" : "Начать выступление";
   const button = mgBtn($("mgAct"), label, "big", start);
   if (completedRound !== null) mgBtn($("mgAct"), "Повторить номер", "big alt", () => {
     m.state.scores.pop(); save(); startShowRound(m, completedRound);
+  });
+  if (completed === 0) mgBtn($("mgAct"), "Сразу к выступлению", "big alt", () => {
+    m.state.scores.push({hits: 0, best: 0}); save(); showRoundScreen(m);
+    $("mgAct").querySelector("button").focus({preventScroll:true});
   });
   if (completedRound !== null) button.focus({ preventScroll: true });
 }
@@ -1694,18 +1701,19 @@ function startShowRound(m, index) {
   const run = m.run = {
     round, index, cue: 0, start: performance.now(), elapsed: 0, paused: false, done: false,
     hits: 0, streak: 0, best: 0, held: null, feedback: "", feedbackUntil: 0,
-    curtain: 1, curtainGoal: 1, lightUntil: 0, musicUntil: 0, nextNote: 0, note: 0,
+    curtain: index === 0 ? 0 : 1, curtainGoal: index === 0 ? 0 : 1,
+    lightUntil: 0, musicUntil: 0, nextNote: 0, note: 0, aim: 160, lockedAt: null, beats: new Set(),
   };
   $("mg").classList.add("show-live");
   $("mg").querySelector(".mg-card").scrollTop = 0;
-  $("mgKicker").textContent = index === 0 ? "Пульт сцены · Репетиция" : `Пульт сцены · Номер ${index} из 2`;
+  $("mgKicker").textContent = "Пульт сцены";
   $("mgTitle").textContent = round.title;
   $("mgBrief").parentElement.hidden = true;
   $("mgCtl").replaceChildren(); $("mgAct").replaceChildren(); mgMsg("");
   const cueBox = document.createElement("div");
   cueBox.className = "show-cue";
   cueBox.setAttribute("role", "status");
-  cueBox.innerHTML = '<div class="show-cue-status"></div><strong></strong><div class="show-meter" aria-hidden="true"></div>';
+  cueBox.innerHTML = '<div class="show-cue-strip"><span class="show-cue-status"></span><span class="show-countdown" aria-hidden="true"></span></div><strong></strong><div class="show-meter" aria-hidden="true"></div><div class="show-beats" aria-hidden="true" hidden><span>1</span><span>2</span><span>3</span></div>';
   const padRow = document.createElement("div");
   padRow.className = "show-pads";
   $("mgCtl").append(cueBox, padRow);
@@ -1725,11 +1733,19 @@ function startShowRound(m, index) {
     }
     return b;
   });
+  const aiming = document.createElement("label");
+  aiming.className = "show-aim";
+  aiming.hidden = true;
+  aiming.innerHTML = `${KB_ICONS.svg("bulb")}<span>Двигай прожектор</span><input type="range" min="65" max="255" value="160" aria-label="Положение прожектора">`;
+  const slider = aiming.querySelector("input");
+  slider.addEventListener("input", () => { run.aim = Number(slider.value); run.aimMoved = true; });
+  $("mgCtl").appendChild(aiming);
   const pause = mgBtn($("mgAct"), "Пауза", "show-pause", () => toggleShowPause(run));
   const status = document.createElement("span");
   status.className = "show-score";
   $("mgAct").prepend(status);
-  run.ui = { cueBox, tempo: cueBox.firstElementChild, text: cueBox.querySelector("strong"), meter: cueBox.lastElementChild, pads, pause, status };
+  const rhythm = cueBox.querySelector(".show-beats");
+  run.ui = { cueBox, tempo: cueBox.querySelector(".show-cue-status"), countdown: cueBox.querySelector(".show-countdown"), text: cueBox.querySelector("strong"), meter: cueBox.querySelector(".show-meter"), rhythm, beats: [...rhythm.children], pads, padRow, aiming, slider, pause, status };
   pause.focus({ preventScroll: true });
   updateStageShow(m);
 }
@@ -1738,7 +1754,7 @@ function toggleShowPause(run) {
   if (!run || run.done) return;
   if (!run.paused) {
     run.elapsed = showElapsed(run);
-    run.held = null;
+    run.held = null; run.lockedAt = null;
   } else run.start = performance.now();
   run.paused = !run.paused;
 }
@@ -1748,7 +1764,16 @@ function hitShowCue(run, pad, input) {
   const cue = SHOW_CUES[run.round.cues[run.cue]];
   if (!cue || cue.pad !== pad) return;
   const now = showElapsed(run), at = showCueTime(run.round, run.cue);
-  if (now < at || now > at + run.round.window) return;
+  if (now < at || now > at + SHOW_WINDOW) return;
+  if (cue.beat) {
+    const beat = SHOW_BEATS.findIndex(offset => Math.abs(now-at-offset) <= SHOW_BEAT_TOLERANCE);
+    if (beat >= 0 && !run.beats.has(beat)) {
+      run.beats.add(beat);
+      run.musicUntil = now + .52; run.nextNote = now;
+      if (run.beats.size === SHOW_BEATS.length) resolveShowCue(run, true, now);
+    }
+    return;
+  }
   if (cue.hold) {
     run.held = { input, since: now };
     beep(540, .09, "sine", .055);
@@ -1764,20 +1789,20 @@ function releaseShowCue(run, input) {
 
 function resolveShowCue(run, hit, now) {
   const cue = run.round.cues[run.cue++];
-  run.held = null;
+  run.held = null; run.lockedAt = null;
   if (hit) {
     run.hits++;
     run.best = Math.max(run.best, ++run.streak);
     run.feedback = run.streak > 2 ? `Серия ×${run.streak}!` : "Вовремя!";
   } else { run.streak = 0; run.feedback = "Сигнал пропущен"; }
   run.feedbackUntil = now + .95;
-  if (cue === "light" && hit) run.lightUntil = now + 3.1;
+  if (cue === "track" && hit) run.lightUntil = now + 2.2;
   if (cue === "hold" && hit) run.lightUntil = now + 1;
-  if (cue === "sound" && hit) {
-    run.musicUntil = now + 2.6; run.nextNote = now; run.note = 0;
+  if (cue === "beat" && hit) {
+    run.musicUntil = now + 2.2; run.nextNote = now; run.note = 0;
   }
   if (cue === "open" || cue === "close") run.curtainGoal = cue === "open" ? 0 : 1;
-  if (hit && cue !== "sound") beep(740, .12, "sine", .065);
+  if (hit && cue !== "beat") beep(740, .12, "sine", .065);
 }
 
 function updateStageShow(m) {
@@ -1786,8 +1811,13 @@ function updateStageShow(m) {
   const { round, ui } = run, now = showElapsed(run);
   const cue = SHOW_CUES[round.cues[run.cue]], at = showCueTime(round, run.cue);
   if (!run.paused && cue) {
+    if (cue.track && now >= at && now <= at + SHOW_WINDOW) {
+      const onTarget = run.aimMoved && Math.abs(run.aim - showTarget(now)) <= 21;
+      run.lockedAt = onTarget ? (run.lockedAt ?? now) : null;
+      if (run.lockedAt !== null && now - run.lockedAt >= .85) resolveShowCue(run, true, now);
+    }
     if (run.held && now - run.held.since >= cue.hold) resolveShowCue(run, true, now);
-    else if (!run.held && now > at + round.window) resolveShowCue(run, false, now);
+    else if (!run.held && now > at + SHOW_WINDOW) resolveShowCue(run, cue.beat && run.beats.size >= 2, now);
   }
   if (!run.paused && run.nextNote <= now && now < run.musicUntil) {
     const melody = [392,494,587,494,440,523,659,523];
@@ -1799,19 +1829,36 @@ function updateStageShow(m) {
     save(); chime(); showRoundScreen(m, run.index); return;
   }
   const current = SHOW_CUES[round.cues[run.cue]], due = showCueTime(round, run.cue);
-  const approaching = current && now >= due - 1.65;
+  const approaching = current && now >= due - SHOW_WARNING;
   const active = approaching && now >= due;
   const mode = run.paused ? "pause" : active ? "now" : approaching ? "soon" : now < run.feedbackUntil ? "feedback" : "wait";
-  const marker = { pause: "Пауза", now: "Сейчас!", soon: "Приготовься", feedback: run.feedback, wait: "Следи за сценой" }[mode];
-  const label = run.paused ? "Нажми «Продолжить»" : approaching ? current.label : !current ? "Номер окончен" : "Ждём следующий сигнал";
+  const beat = active && current.beat ? SHOW_BEATS.findIndex(offset => Math.abs(now-due-offset) <= SHOW_BEAT_TOLERANCE) : -1;
+  const marker = { pause: "Пауза", now: beat < 0 && current?.beat ? "Смотри на ритм" : "Сейчас!", soon: "Приготовься", feedback: run.feedback, wait: "Скоро на сцене" }[mode];
+  const countdown = mode === "soon" ? `${Math.ceil(due-now)} сек.` : active && current.beat ? `${run.beats.size} / 3` : "";
+  const label = run.paused ? "Нажми «Продолжить»" : current?.label || "Номер окончен";
   if (ui.text.textContent !== label) ui.text.textContent = label;
   if (ui.tempo.textContent !== marker) ui.tempo.textContent = marker;
+  if (ui.countdown.textContent !== countdown) ui.countdown.textContent = countdown;
   ui.cueBox.dataset.mode = mode;
-  const progress = run.held ? (now - run.held.since) / current.hold :
-    active ? 1 - (now - due) / round.window : approaching ? (now - due + 1.65) / 1.65 : 0;
+  const progress = run.held ? (now - run.held.since) / current.hold : run.lockedAt !== null ? (now-run.lockedAt)/.85 :
+    active ? 1 - (now - due) / SHOW_WINDOW :
+    approaching ? 1 - (due-now)/SHOW_WARNING : 0;
+  const rhythmVisible = active && current.beat && !run.paused;
+  ui.rhythm.hidden = !rhythmVisible;
+  ui.meter.hidden = !!rhythmVisible;
+  if (rhythmVisible) ui.beats.forEach((dot,index) => {
+    const remaining = due + SHOW_BEATS[index] - now;
+    dot.dataset.state = run.beats.has(index) ? "hit" : index === beat ? "now" : remaining > 0 && remaining < .7 ? "soon" : remaining < 0 ? "miss" : "";
+  });
   ui.meter.style.setProperty("--fill", String(clamp(progress,0,1)));
+  const tracking = Boolean(approaching && current.track);
+  if (!tracking && document.activeElement === ui.slider) ui.pause.focus({preventScroll:true});
+  ui.padRow.hidden = tracking;
+  ui.aiming.hidden = !tracking;
+  ui.slider.disabled = run.paused;
   ui.pads.forEach((pad,i) => {
-    pad.dataset.active = !run.paused && approaching && i === current.pad ? mode : "";
+    pad.dataset.active = !run.paused && approaching && i === current.pad ?
+      (current.beat && active && (beat < 0 || run.beats.has(beat)) ? "soon" : mode) : "";
     pad.disabled = run.paused;
   });
   const pauseLabel = run.paused ? "Продолжить" : "Пауза";
@@ -1842,11 +1889,12 @@ function drawStageShow(c, m) {
   const encore = m.state.scores.length === SHOW_ROUNDS.length;
   const playing = run && !run.done;
   const music = playing && elapsed < run.musicUntil;
-  const lit = encore || playing && (run.held || elapsed < run.lightUntil);
+  const tracking = playing && run.round.cues[run.cue] === "track" && elapsed >= showCueTime(run.round,run.cue)-SHOW_WARNING;
+  const lit = encore || playing && (tracking || run.held || elapsed < run.lightUntil);
   const colors = ["#ffd166","#c0a3ff","#ff8fb8"];
   H.sky(c, 320, 200, "#23203f", "#3c285f");
   H.box(c, 13, 11, 294, 149, "#322457", 11, 2.5);
-  const backdrop = run?.index === 2 ? "#604071" : "#513a7b";
+  const backdrop = run?.index === 1 ? "#604071" : "#513a7b";
   H.box(c, 27, 24, 266, 121, backdrop, 6);
   for (let i=0;i<11;i++) {
     H.circle(c, 35+i*25, 16, 2.7, colors[i%3], 1);
@@ -1860,15 +1908,17 @@ function drawStageShow(c, m) {
     H.circle(c,x+7.5,120,4,music?"#ffd166":"#765a90",1);
   }
   const shift = reduce ? 0 : Math.sin(elapsed * (music ? 3.4 : 1.18)) * (music ? 28 : 15);
-  const center = 160 + shift;
+  const center = tracking ? showTarget(elapsed) : 160 + shift;
+  const beamX = tracking ? run.aim : center;
   if (lit) {
     const beam = c.createLinearGradient(0,27,0,138);
     beam.addColorStop(0,"#ffeb9d"); beam.addColorStop(1,"rgba(255,224,116,.22)");
-    c.beginPath(); c.moveTo(145,26); c.lineTo(175,26); c.lineTo(center+57,137); c.lineTo(center-57,137); c.closePath();
+    const radius = tracking ? 24 : 57;
+    c.beginPath(); c.moveTo(145,26); c.lineTo(175,26); c.lineTo(beamX+radius,137); c.lineTo(beamX-radius,137); c.closePath();
     c.fillStyle=beam; c.fill();
-    c.fillStyle="#ffdf944d"; c.beginPath(); c.ellipse(center,137,57,9,0,0,Math.PI*2); c.fill();
+    c.fillStyle=run?.lockedAt != null ? "#c9f47b" : "#ffdf944d"; c.beginPath(); c.ellipse(beamX,137,radius,9,0,0,Math.PI*2); c.fill();
   }
-  const cast = encore || run?.index > 0 ? [WORLD_PEOPLE.dasha.look, WORLD_PEOPLE.sasha.look, WORLD_PEOPLE.lera.look] : [WORLD_PEOPLE.sasha.look];
+  const cast = tracking ? [WORLD_PEOPLE.dasha.look] : encore || run?.index > 0 ? [WORLD_PEOPLE.dasha.look, WORLD_PEOPLE.sasha.look, WORLD_PEOPLE.lera.look] : [WORLD_PEOPLE.sasha.look];
   cast.forEach((look,i) => {
     const x = center + (i-(cast.length-1)/2)*54;
     const bow = run?.held && !reduce ? Math.sin(clamp((elapsed-run.held.since)/1.4,0,1)*Math.PI)*6 : 0;

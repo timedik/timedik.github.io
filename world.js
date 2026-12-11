@@ -1190,16 +1190,30 @@ const FESTIVAL_PLAY = {
     fresh: (level, round) => ({ unique: !!round, limit: false, log: [], list: [] }),
     controls(parent, value, level, round) {
       const tools = practiceGroup(parent, "Пробные заявки");
-      const next = mgBtn(tools, "", "pick", () => { sendTestRequest(value, level); update(); });
-      const rule = mgBtn(tools, round ? "Включить ограничение мест" : "Включить защиту от повторов", "seg-btn", () => {
-        const key = round ? "limit" : "unique";
-        value[key] = !value[key]; value.log = []; value.list = []; mgMsg("Настройка изменилась. Прогони заявки заново."); blip(); save(); update();
+      const key = round ? "limit" : "unique";
+      const total = level.guests.length;
+      const next = mgBtn(tools, "", "pick", () => {
+        sendTestRequest(value, level);
+        const last = value.log.at(-1), sent = value.log.length;
+        const hint = sent < total ? `Отправь заявку ${sent + 1} из ${total}.` : "Все заявки отправлены. Нажми «Проверить».";
+        mgMsg(`${last.name} — ${last.result.toLowerCase()}. ${hint}`);
+        update();
+      });
+      const rule = mgBtn(tools, "", "seg-btn", () => {
+        value[key] = !value[key]; value.log = []; value.list = [];
+        mgMsg("Настройка изменилась, журнал очищен. Отправь заявки с первой.");
+        blip(); save(); update();
       });
       const reset = mgBtn(tools, "Сбросить тест", "seg-btn", () => { value.log = []; value.list = []; mgMsg(""); save(); update(); });
       const update = () => {
-        next.disabled = value.log.length >= level.guests.length;
-        next.textContent = next.disabled ? "Все заявки отправлены" : `Отправить заявку: ${level.guests[value.log.length]}`;
-        rule.setAttribute("aria-pressed", round ? value.limit : value.unique);
+        const sent = value.log.length;
+        next.disabled = sent >= total;
+        next.textContent = next.disabled ? `Готово: ${total} из ${total}` : `Отправить заявку ${sent + 1} из ${total}: ${level.guests[sent]}`;
+        rule.textContent = value[key]
+          ? (round ? "Ограничение мест включено" : "Защита от повторов включена")
+          : (round ? "Включить ограничение мест" : "Включить защиту от повторов");
+        rule.setAttribute("aria-pressed", value[key]);
+        rule.title = value[key] ? "Нажми, чтобы выключить и начать тест заново" : "";
         reset.disabled = !value.log.length;
       };
       update();

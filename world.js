@@ -610,7 +610,7 @@ let openedAt = 0, talking = null, typing = null;
 const mouth = { who: null, open: false, hop: 0 };
 const VOWEL = { "а": 0, "о": -2, "у": -4, "э": 2, "ы": -3, "и": 5, "е": 3, "ё": -1, "ю": -5, "я": 1, a: 0, o: -2, u: -4, e: 3, i: 5, y: 2 };
 const portraitImgs = {};
-function preloadPortraits() { for (const p of Object.values(WORLD_PEOPLE)) for (const src of [`assets/${p.portrait}.png`, `assets/${p.portrait.replace("-talk", "")}.png`]) { const im = new Image(); im.src = src; portraitImgs[src] = im; } }
+function preloadPortraits() { for (const p of Object.values(WORLD_PEOPLE)) for (const src of [`${p.portrait}.png`, `${p.portrait.replace("-talk", "")}.png`]) { const im = new Image(); im.src = src; portraitImgs[src] = im; } }
 /* короткий «слог» голоса: чистый тон с лёгким скольжением, фильтром и быстрым затуханием */
 function voiceBlip(v, ch) {
   if (!prefs.sound) return;
@@ -634,16 +634,16 @@ function mouthPulse(who) {
   mouth.who = who; mouth.open = true; mouth.hop = reduce ? 0 : 1.4;
   const img = $("dlgImg"), p = WORLD_PEOPLE[who];
   if (p && !img.hidden) {
-    img.src = `assets/${p.portrait}.png`;
+    img.src = `${p.portrait}.png`;
     if (!reduce) img.style.transform = `translate(${(Math.random() - .5) * 3}px, ${-1 - Math.random() * 2.5}px) rotate(${(Math.random() - .5) * 3}deg) scale(1.03)`;
   }
   clearTimeout(mouthPulse.t);
   mouthPulse.t = setTimeout(() => {
     mouth.open = false; mouth.hop = 0;
-    if (p && !img.hidden) { img.src = `assets/${p.portrait.replace("-talk", "")}.png`; img.style.transform = ""; }
+    if (p && !img.hidden) { img.src = `${p.portrait.replace("-talk", "")}.png`; img.style.transform = ""; }
   }, 85);
 }
-function stopMouth() { clearTimeout(mouthPulse.t); mouth.open = false; mouth.hop = 0; const img = $("dlgImg"), p = WORLD_PEOPLE[mouth.who]; if (p && !img.hidden) { img.src = `assets/${p.portrait.replace("-talk", "")}.png`; img.style.transform = ""; } }
+function stopMouth() { clearTimeout(mouthPulse.t); mouth.open = false; mouth.hop = 0; const img = $("dlgImg"), p = WORLD_PEOPLE[mouth.who]; if (p && !img.hidden) { img.src = `${p.portrait.replace("-talk", "")}.png`; img.style.transform = ""; } }
 function typeText(who, text) {
   return new Promise(res => {
     const el = $("dlgTxt"), v = WORLD_PEOPLE[who]?.voice || NARRATOR_VOICE;
@@ -667,7 +667,7 @@ function typeText(who, text) {
 function openDlg(who) {
   const img = $("dlgImg"), person = WORLD_PEOPLE[who];
   if (typing) typing.finish();
-  if (person) { img.src = `assets/${person.portrait.replace("-talk", "")}.png`; img.hidden = false; $("dlgWho").textContent = person.name; talking = who; }
+  if (person) { img.src = `${person.portrait.replace("-talk", "")}.png`; img.hidden = false; $("dlgWho").textContent = person.name; talking = who; }
   else { img.hidden = true; $("dlgWho").textContent = who || ""; talking = null; }
   $("dlgOpts").innerHTML = ""; $("dlg").hidden = false; openedAt = performance.now();
 }
@@ -908,7 +908,7 @@ function mgRun(sid) {
     $("mgSite").hidden = !sp.career;
     $("mgTitle").textContent = sp.name;
     $("mgBrief").textContent = sp.brief;
-    $("mgImg").src = `assets/${WORLD_PEOPLE[who].portrait}.png`;
+    $("mgImg").src = `${WORLD_PEOPLE[who].portrait}.png`;
     $("mgMsg").textContent = ""; $("mgMsg").className = "msg";
     $("mgCtl").innerHTML = ""; $("mgAct").innerHTML = "";
     $("mg").hidden = false; $("mg").querySelector(".mg-card").scrollTop = 0;
@@ -1259,7 +1259,7 @@ function showResult() {
   $("resCan").textContent = R0.can[0].toUpperCase() + R0.can.slice(1) + ".";
   $("resNeed").textContent = info.need;
   $("resTask").textContent = info.task;
-  $("resImg").src = `assets/${WORLD_PEOPLE[d.mentor].portrait.replace("-talk", "")}.png`;
+  $("resImg").src = `${WORLD_PEOPLE[d.mentor].portrait.replace("-talk", "")}.png`;
   $("resRows").innerHTML = R0.rows.map(({ sp: s, p }) => `<tr><td>${esc(s.name)}<small>${esc(WORLD_DIRECTIONS[s.dir].name)}</small></td><td>${KB_ICONS.svg(["face-meh", "face-ok", "face-love"][p.rating])}</td><td>${p.mistakes === 0 ? "без ошибок" : "ошибок: " + p.mistakes}</td></tr>`).join("");
   const c0 = C(), v = c0.vacancies, cv = c0.cv, iv = c0.interview;
   $("resCareer").innerHTML = [

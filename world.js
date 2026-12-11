@@ -747,11 +747,15 @@ function needCount() { return S.target ? 2 : 3; }
 function progress() { if (S.target) return Math.min(dirStats(S.target).n, 2); return Math.min(triedDirs().length, 3); }
 function readyForResult() { return !!S.target && dirStats(S.target).n >= 2; }
 const C = () => S.career || {};
-function step() { if (!S.talked.sasha || !readyForResult()) return 1; if (!C().vacancies) return 2; if (!C().cv) return 3; if (!C().interview) return 4; return 5; }
+const needsOrder = () => !C().order && !C().vacancies;
+const needsReply = () => !!C().vacancies && !C().reply && !C().cv;
+function step() { if (!S.talked.sasha || !readyForResult()) return 1; if (!C().vacancies || needsReply()) return 2; if (!C().cv) return 3; if (!C().interview) return 4; return 5; }
 const mentorIns = w => ({ timur: "Тимуром", lera: "Лерой", dasha: "Дашей", misha: "Мишей" })[w];
 function questText() {
   const st = step(), tgt = S.target, d = tgt && WORLD_DIRECTIONS[tgt];
   if (!S.talked.sasha) return room.id === "hall" ? "Подойди к Саше — он в центре" : "Вернись в холл к Саше";
+  if (st === 2 && needsOrder()) return room.id === tgt ? "Заказ для фестиваля ждёт у наставника" : `За заказом иди в «${d.room}»`;
+  if (st === 2 && needsReply()) return "На доске вакансий пришли два ответа";
   if (st === 2 && room.id === tgt && !S.talked[d.mentor + "_job"]) return `Шаг 1 пройден! Поговори с ${mentorIns(d.mentor)}`;
   if (st === 2) return room.id === "hall" ? "Шаг 2: найди работу — доска «Вакансии» слева" : "Шаг 2: вернись в холл к доске вакансий";
   if (st === 3) return room.id === "hall" ? "Шаг 3: составь резюме — стол «Резюме» справа" : "Шаг 3: вернись в холл к столу для резюме";
@@ -785,7 +789,8 @@ function goal() {
   const tgt = S.target, find = id => room.objs.find(o => o.id === id);
   const back = () => find("back"), st = step();
   if (!S.talked.sasha) return room.id === "hall" ? find("npc_sasha") : back();
-  if (st === 2 && room.id === tgt && !S.talked[WORLD_DIRECTIONS[tgt].mentor + "_job"]) return find("npc_" + WORLD_DIRECTIONS[tgt].mentor);
+  if (st === 2 && needsOrder()) return room.id === "hall" ? find("door_" + tgt) : room.id === tgt ? find("npc_" + mentorOf(tgt)) : back();
+  if (st === 2 && !needsReply() && room.id === tgt && !S.talked[WORLD_DIRECTIONS[tgt].mentor + "_job"]) return find("npc_" + WORLD_DIRECTIONS[tgt].mentor);
   if (st === 2) return room.id === "hall" ? find("car_vacancies") : back();
   if (st === 3) return room.id === "hall" ? find("car_cv") : back();
   if (st === 4 || st === 5) { const d = WORLD_DIRECTIONS[tgt]; if (room.id === "hall") return st === 5 ? null : find("door_" + tgt); return room.id === tgt ? (st === 5 ? null : find("npc_" + d.mentor)) : back(); }
@@ -829,8 +834,15 @@ const ACT = {
   async career(o) {
     const sp = SPECS[o.task], st = step();
     if (st < sp.step) { await say("sasha", sp.step === 2 ? "Сначала выбери профессию — пройди 2 мини-игры у наставника. Потом будем искать работу!" : "Сначала найди вакансию на доске слева, потом — резюме."); return; }
+    if (o.task === "vacancies" && needsOrder()) {
+      await say("sasha", `Сначала забери заказ для фестиваля. Наставник ждёт тебя в «${WORLD_DIRECTIONS[S.target].room}».`);
+      return;
+    }
+    if (o.task === "vacancies" && needsReply()) { await mgRun("reply"); return; }
     if (C()[o.task]) { const i = await choose(sp.station, `${sp.name}: уже готово. Пройти ещё раз?`, ["Да", "Нет"]); if (i !== 0) return; }
-    $("dlg").hidden = true; await mgRun(o.task);
+    $("dlg").hidden = true;
+    const finished = await mgRun(o.task);
+    if (finished && o.task === "vacancies" && needsReply()) await mgRun("reply");
   },
 };
 
@@ -854,7 +866,12 @@ async function sashaTalk() {
     return;
   }
   const sp0 = step();
-  if (sp0 === 2) { await say("sasha", "Профессию выбрал — круто! Шаг 2: найди работу. Доска вакансий слева от тебя."); return; }
+  if (sp0 === 2) {
+    const note = needsOrder() ? `У наставника в «${WORLD_DIRECTIONS[S.target].room}» есть заказ для фестиваля. Загляни туда.`
+      : needsReply() ? "На доске слева тебе ответили два работодателя. Спроси об условиях, прежде чем выбрать."
+      : "Шаг 2. Доска вакансий слева от тебя. Посмотри, кто ищет помощников.";
+    await say("sasha", note); return;
+  }
   if (sp0 === 3) { await say("sasha", "Вакансию нашёл! Шаг 3: составь резюме — стол справа."); return; }
   if (sp0 === 4) { await say("sasha", `Резюме готово! Шаг 4: собеседование у ${({ timur: "Тимура", lera: "Леры", dasha: "Даши", misha: "Миши" })[WORLD_DIRECTIONS[S.target].mentor]}.`); return; }
   if (sp0 === 5) { const i = await choose("sasha", "Ты прошёл все шаги, как в модуле «Старт карьеры»! Смотрим итог?", ["Да, итог!", "Позже"]); if (i === 0) showResult(); return; }
@@ -872,6 +889,16 @@ async function mentorTalk(dir) {
   }
   const st = dirStats(dir), sp0 = step();
   if (S.target === dir && st.n >= 2) {
+    if (sp0 === 2 && needsOrder()) {
+      const i = await choose(who, "Гости скоро придут, а у фестиваля ещё есть дела. Возьмёшь заказ? На собеседовании сможешь рассказать, как с ним справился.", ["Беру заказ", "Позже"]);
+      if (i !== 0) return;
+      $("dlg").hidden = true;
+      if (await mgRun("order")) {
+        S.talked[who + "_job"] = true;
+        await say(who, "Работу забрали на фестиваль. Теперь загляни на доску вакансий в холле. Этот заказ можно использовать как пример в резюме.");
+      }
+      return;
+    }
     if (sp0 === 2 && !S.talked[who + "_job"]) {
       await say(who, `Шаг 1 пройден! Тебе ближе всего «${SPECS[topSpec(dir)].name}» — профессия «${SPECS[topSpec(dir)].role}».`);
       await say(who, "Теперь как во взрослой жизни: найди работу, составь резюме и приходи ко мне на собеседование. Доска вакансий — в холле.");
@@ -880,7 +907,11 @@ async function mentorTalk(dir) {
     if (sp0 === 2) { await say(who, "Доска вакансий ждёт тебя в холле, слева."); return; }
     if (sp0 === 3) { await say(who, "Почти! Осталось резюме — стол в холле, справа."); return; }
     if (sp0 === 4) {
-      const i = await choose(who, "Резюме получил, спасибо! Готов к собеседованию? Я буду работодателем.", ["Да, начинаем!", "Чуть позже"]);
+      const reply = C().reply;
+      const intro = reply?.accepted ? "Условия со «Стартом» ты уточнил. Теперь потренируем собеседование." :
+        reply ? "Ты решил взять паузу с вакансиями. Давай пока потренируем собеседование." :
+        "Резюме получил, спасибо! Готов к собеседованию? Я буду работодателем.";
+      const i = await choose(who, intro, ["Да, начинаем!", "Чуть позже"]);
       if (i === 0) { $("dlg").hidden = true; await mgRun("interview"); }
       return;
     }
@@ -897,13 +928,31 @@ async function mentorTalk(dir) {
 let MG = null;
 const mgCv = $("mgCv"), mgx = mgCv.getContext("2d");
 function mgSize() { const w = mgCv.clientWidth || 320; const k = Math.min(window.devicePixelRatio || 1, 2); mgCv.width = Math.round(w * k); mgCv.height = Math.round(w * k * 200 / 320); }
+function miniGameSpec(sid, ctx) {
+  if (sid === "order") {
+    const order = FESTIVAL_ORDERS[S.target];
+    return { ...order, career: true, step: 1, type: "order-work" };
+  }
+  if (sid === "reply") {
+    return { name: "Два ответа на отклик", brief: "Компания «Старт» и команда «Первый выход» готовы обсудить пробную смену. Ты можешь задать обоим два вопроса.", career: true, step: 2, type: "offer-chat" };
+  }
+  const spec = SPECS[sid];
+  if (sid !== "interview" || !ctx.order) return spec;
+  const order = ctx.order;
+  const steps = [...spec.steps.slice(0, 2), ...portfolioQuestions(order), ...spec.steps.slice(2)];
+  return { ...spec, steps, intro: { ...spec.intro, points: [
+    ["handshake", `Будет ${steps.length} вопросов. Наставник попросит показать работу с фестиваля.`],
+    ["chat", "Расскажи о конкретном решении и объясни, как проверил результат."],
+    ["trophy", `Для предложения о стажировке в игре нужно набрать ${Math.ceil(steps.length * 2 * .7)} из ${steps.length * 2} баллов.`],
+  ] } };
+}
 function mgRun(sid) {
   return new Promise(resolve => {
-    const sp = SPECS[sid], d = sp.career ? null : WORLD_DIRECTIONS[sp.dir];
+    const ctx = careerCtx(), sp = miniGameSpec(sid, ctx), d = sp.career ? null : WORLD_DIRECTIONS[sp.dir];
     const who = sp.career ? (S.target ? WORLD_DIRECTIONS[S.target].mentor : "sasha") : d.mentor;
-    MG = { sid, sp, mistakes: 0, hints: 0, state: null, resolve, done: false, rated: false, ctx: careerCtx() };
+    MG = { sid, sp, mistakes: 0, hints: 0, state: null, resolve, done: false, rated: false, ctx };
     $("mgKicker").textContent = sp.career ? `Шаг ${sp.step} из 4 · как в модуле «Старт карьеры»` : `Шаг 1 из 4 · Проба · ${d.name}`;
-    const how = { tune: ["sliders", "Двигай ползунки → смотри на картинку → «Проверить»"], order: ["tap", "Нажимай шаги по порядку: сначала первый"], compose: ["tap", "Выбери по одному варианту в каждой строке → «Готово»"], choose: ["tap", "Выбери, как ты поступишь"], grid: ["tap", "Собери команды → «Запуск»"], judge: ["tap", "У каждой вакансии выбери: настоящая или подозрительная → «Проверить»"], cv: ["tap", "Заполни каждую строку → «Готово»"] }[sp.type];
+    const how = { tune: ["sliders", "Двигай ползунки → смотри на картинку → «Проверить»"], order: ["tap", "Нажимай шаги по порядку: сначала первый"], compose: ["tap", "Выбери по одному варианту в каждой строке → «Готово»"], choose: ["tap", "Выбери, как ты поступишь"], grid: ["tap", "Собери команды → «Запуск»"], judge: ["tap", "У каждой вакансии выбери: настоящая или подозрительная → «Проверить»"], cv: ["tap", "Заполни каждую строку → «Готово»"], "order-work": ["tap", "Собери первый вариант и проверь его"], "offer-chat": ["chat", "Задай два вопроса и сравни ответы"] }[sp.type];
     $("mgHow").innerHTML = KB_ICONS.svg(how[0]) + esc(how[1]);
     $("mgSite").hidden = !sp.career;
     $("mgTitle").textContent = sp.name;
@@ -912,7 +961,11 @@ function mgRun(sid) {
     $("mgMsg").textContent = ""; $("mgMsg").className = "msg";
     $("mgCtl").innerHTML = ""; $("mgAct").innerHTML = "";
     $("mg").hidden = false; $("mg").querySelector(".mg-card").scrollTop = 0;
-    const startGame = () => { $("mgIntro").hidden = true; $("mgMain").hidden = false; requestAnimationFrame(() => { mgSize(); TEMPLATES[sp.type].init(MG); }); };
+    const startGame = () => {
+      const game = MG;
+      $("mgIntro").hidden = true; $("mgMain").hidden = false;
+      requestAnimationFrame(() => { if (MG === game) { mgSize(); TEMPLATES[sp.type].init(game); } });
+    };
     if (sp.intro) {
       $("mgMain").hidden = true; $("mgIntro").hidden = false;
       $("mgIntroTitle").textContent = sp.intro.title;
@@ -941,6 +994,7 @@ function mgSuccess(text, extra) {
     const b = mgBtn(ctl, "Дальше ▸", "big", () => {
       S.career = S.career || {};
       S.career[MG.sid] = { mistakes: MG.mistakes, at: Date.now(), ...(extra || {}) };
+      if (S.drafts) delete S.drafts[MG.sid];
       MG.rated = true; const sid = MG.sid; mgClose(); afterCareer(sid);
     });
     setTimeout(() => b.focus(), 60);
@@ -974,11 +1028,13 @@ function careerCtx() {
   const dirsDone = DIRS.filter(d => dirStats(d).n);
   const sugg = new Set(); dirsDone.forEach(d => CAREER_SKILLS[d].forEach(x => sugg.add(x)));
   const skills = [...sugg, ...CAREER_SKILLS.any].slice(0, 9);
-  return { role, name: S.resume?.name || "", skills, suggested: sugg };
+  const work = C().order;
+  const order = work && FESTIVAL_ORDERS[work.dir] ? { ...FESTIVAL_ORDERS[work.dir], ...work } : null;
+  return { role, name: S.resume?.name || "", skills, suggested: sugg, order };
 }
 function afterCareer(sid) {
   refreshHud(); save();
-  if (sid === "vacancies") setTimeout(() => toast("Шаг 2 пройден! Теперь резюме — стол справа", "check"), 300);
+  if (sid === "reply") setTimeout(() => toast("Условия уточнили. Теперь резюме — стол справа", "check"), 300);
   if (sid === "cv") setTimeout(() => toast(`Резюме готово! Иди на собеседование к ${nameDat(WORLD_DIRECTIONS[S.target].mentor)}`, "check"), 300);
   if (sid === "interview") setTimeout(showResult, 250);
 }
@@ -990,7 +1046,153 @@ function renderMg() {
   if (tp.draw) tp.draw(c, MG); else if (MG.sp.preview) MG.sp.preview(c, 320, 200, MG.state, t, H);
 }
 
+function portfolioQuestions(order) {
+  const changed = order.rows.find(row => order.first?.[row.key] != null && order.first[row.key] !== order.choices[row.key]);
+  const example = changed ? `«${changed.label}». Сначала ты выбрал «${changed.choices[order.first[changed.key]]}», затем — «${changed.choices[order.choices[changed.key]]}».`
+    : `«${order.name}». Первый вариант прошёл проверку.`;
+  return [
+    { work: true, text: `${example} Как расскажешь об этом на собеседовании?`, options: [
+      { t: "Покажу свой вариант, назову причину выбора и расскажу, что вышло на проверке", s: 2, r: `Это конкретный пример. ${order.why}` },
+      { t: "Покажу работу и скажу, что всё получилось", s: 1, r: "Результат виден. Добавь одно своё решение и расскажи, как проверил его." },
+      { t: "Скажу, что всё сделал наставник", s: 0, r: "Отметь, чем помог наставник, и отдельно расскажи, что сделал ты." },
+    ] },
+    { work: true, text: order.newCase + " Что проверишь в первую очередь?", options: [
+      { t: "Оставлю прежний вариант, ведь он уже прошёл проверку", s: 0, r: "Условия изменились. Старой проверки теперь недостаточно." },
+      { t: order.next, s: 2, r: "Ты проверяешь работу в той ситуации, в которой ею теперь будут пользоваться." },
+      { t: "Спрошу наставника, как он обычно делает, и начну с его совета", s: 1, r: "Спросить полезно. После совета стоит самому провести проверку и посмотреть на результат." },
+    ] },
+    { text: "Интервьюер просит назвать одну вещь, которую ты сделал бы по-другому в следующий раз. Что ответишь?", options: [
+      { t: "Покажу черновик раньше, чтобы осталось время что-то поправить", s: 2, r: "Это конкретный способ улучшить работу. Он пригодится и на следующем задании." },
+      { t: "Скажу, что постараюсь сделать быстрее", s: 1, r: "Скорость важна. Назови один шаг, который поможет успеть и сохранить качество." },
+      { t: "Скажу, что ничего менять не нужно", s: 0, r: "Даже удачную работу можно проверить раньше или на новом примере." },
+    ] },
+  ];
+}
+
+function draftFor(sid, initial) {
+  S.drafts ??= {};
+  return S.drafts[sid] ??= initial;
+}
+
+function drawOrder(c, dir, order, choices, checked) {
+  if (dir === "design") {
+    SPECS.graphic.preview(c, 320, 200, { ...choices, date: 1 }, t, H);
+    return;
+  }
+  H.sky(c, 320, 200, "#efe7ff", "#d9cbf7");
+  H.box(c, 45, 13, 230, 174, "#fffaf0", 8);
+  H.icon(c, order.icon, 70, 35, 25);
+  H.text(c, order.handoff, 89, 39, 12, INK, "left", "900");
+  order.rows.forEach((row, i) => {
+    const yy = 66 + i * 36;
+    const value = choices[row.key];
+    H.fill(c, 60, yy - 10, 200, 30, value == null ? "#ece8f2" : "#dfd3f8", 5);
+    H.text(c, row.label, 69, yy, 8, "#40355c", "left", "800");
+    c.font = "700 10px system-ui";
+    c.textAlign = "left";
+    c.fillStyle = INK;
+    c.fillText(row.choices[value] || "Ожидает выбора", 69, yy + 13, 172);
+    if (checked && value != null) H.icon(c, value === row.good ? "check" : "flag", 248, yy + 4, 16);
+  });
+}
+
 const TEMPLATES = {
+  "order-work": {
+    init(m) {
+      const draft = m.state = draftFor(m.sid, { choices: {}, first: null, checked: false, accepted: false, mistakes: 0 });
+      m.mistakes = draft.mistakes;
+      const ctl = $("mgCtl"), act = $("mgAct");
+      const testWork = () => {
+        const missing = m.sp.rows.find(row => draft.choices[row.key] == null);
+        if (missing) { mgMsg(`Выбери вариант в строке «${missing.label}».`); return; }
+        draft.first ??= { ...draft.choices };
+        draft.checked = true;
+        const issue = m.sp.rows.find(row => draft.choices[row.key] !== row.good);
+        if (issue) { mgFail(issue.miss); draft.mistakes = m.mistakes; }
+        else { draft.accepted = true; showHandoff(); }
+        save();
+      };
+      const submit = () => mgSuccess(m.sp.passed, { dir: S.target, choices: { ...draft.choices }, first: draft.first });
+      const showHandoff = () => {
+        ctl.querySelectorAll("button").forEach(button => button.disabled = true);
+        mgMsg(m.sp.passed, "good");
+        act.innerHTML = "";
+        const b = mgBtn(act, "Передать работу наставнику", "big", submit);
+        b.focus();
+      };
+      for (const row of m.sp.rows) {
+        const group = document.createElement("div"); group.className = "seg";
+        const label = document.createElement("span"); label.className = "seg-name"; label.textContent = row.label;
+        const opts = document.createElement("div"); opts.className = "seg-opts";
+        opts.setAttribute("role", "group"); opts.setAttribute("aria-label", row.label);
+        group.append(label, opts); ctl.appendChild(group);
+        row.choices.forEach((option, i) => {
+          const b = mgBtn(opts, option, "seg-btn", () => {
+            draft.choices[row.key] = i;
+            draft.checked = false;
+            opts.querySelectorAll("button").forEach((button, j) => button.setAttribute("aria-pressed", i === j));
+            blip(); save();
+          });
+          b.setAttribute("aria-pressed", draft.choices[row.key] === i);
+        });
+      }
+      if (draft.accepted) showHandoff();
+      else mgBtn(act, m.sp.check, "big", testWork);
+    },
+    draw(c, m) { drawOrder(c, S.target, m.sp, m.state.choices, m.state.checked); },
+  },
+  "offer-chat": {
+    init(m) {
+      const draft = m.state = draftFor(m.sid, { asked: [], mistakes: 0 });
+      m.mistakes = draft.mistakes;
+      const ctl = $("mgCtl");
+      const note = document.createElement("p"); note.className = "situ"; ctl.appendChild(note);
+      const history = document.createElement("div"); history.className = "vac-list"; history.setAttribute("aria-live", "polite"); ctl.appendChild(history);
+      const questions = document.createElement("div"); questions.className = "pick-col"; ctl.appendChild(questions);
+      const names = ["Компания «Старт»", "Команда «Первый выход»"];
+      const render = () => {
+        note.textContent = draft.asked.length < 2 ? `Вопросы работодателям: ${draft.asked.length} из 2` : "У тебя есть ответы двух работодателей. Что сделаешь?";
+        history.replaceChildren();
+        draft.asked.forEach(index => {
+          const topic = OFFER_TOPICS[index], entry = document.createElement("div"); entry.className = "vac";
+          entry.innerHTML = `<b>${esc(topic.ask)}</b>${topic.replies.map((reply,i) => `<p><strong>${names[i]}.</strong> ${esc(reply)}</p>`).join("")}`;
+          history.appendChild(entry);
+        });
+        const decide = (accepted, note) => {
+          mgSuccess(note, { accepted, asked: [...draft.asked] });
+        };
+        questions.replaceChildren();
+        if (draft.asked.length < 2) {
+          OFFER_TOPICS.forEach((topic,index) => {
+            const b = mgBtn(questions, topic.ask, "pick", () => {
+              draft.asked.push(index); blip(); mgMsg(""); save(); render();
+              questions.querySelector("button:not([disabled])")?.focus();
+            });
+            b.disabled = draft.asked.includes(index);
+          });
+          return;
+        }
+        mgBtn(questions, "Попросить «Старт» прислать условия письменно", "pick", () => decide(true, "«Старт» прислал условия для обсуждения. На собеседовании сможешь задать оставшиеся вопросы."));
+        mgBtn(questions, "Сразу согласиться на условия «Первого выхода»", "pick", () => {
+          mgFail("Тебя торопят и не дают условий заранее. В таком случае лучше ничего не переводить и прекратить переписку. Выбери, как продолжить.");
+          draft.mistakes = m.mistakes; save();
+        });
+        mgBtn(questions, "Пока отказаться от обоих предложений", "pick", () => decide(false, "Ты взял паузу. Можно обсудить вопросы дома, а дальше потренироваться на учебном собеседовании."));
+      };
+      render();
+    },
+    draw(c, m) {
+      H.sky(c, 320, 200, "#efe7ff", "#d9cbf7");
+      H.box(c, 43, 21, 234, 63, "#fffaf0", 9);
+      H.box(c, 43, 103, 234, 63, "#fffaf0", 9);
+      H.icon(c, "chat", 69, 52, 26); H.icon(c, "chat", 69, 133, 26);
+      H.text(c, "Старт", 91, 47, 14, INK, "left", "900");
+      H.text(c, "Первый выход", 91, 129, 14, INK, "left", "900");
+      const status = m.state.asked.length ? `Ответов: ${m.state.asked.length}` : "Ждёт твоего вопроса";
+      H.text(c, status, 91, 65, 10, "#584676", "left");
+      H.text(c, status, 91, 147, 10, "#584676", "left");
+    },
+  },
   judge: {
     init(m) {
       const cards = m.sp.build(m.ctx); m.state = { cards, marks: cards.map(() => null), checked: false };
@@ -1133,8 +1335,8 @@ const TEMPLATES = {
         mgMsg(op.r, op.s === 2 ? "good" : op.s === 0 ? "bad" : "");
         const last = m.state.step === m.sp.steps.length - 1;
         mgBtn($("mgAct"), last ? "Закончить" : "Дальше ▸", "big", () => {
-          if (!last) { m.state.step++; this.step(m); return; }
-          if (m.sid === "interview") { const sc = m.state.score, max = m.sp.steps.length * 2, ok = sc >= max * .7; mgSuccess(ok ? `${sc} из ${max}! Ты принят на стажировку. Ты знаешь, как держаться на собеседовании.` : `${sc} из ${max}. Пока без оффера, но теперь ты знаешь, что сказать в следующий раз. Это и есть опыт!`, { score: sc, max, offer: ok }); }
+          if (!last) { m.state.step++; m.state.last = null; this.step(m); return; }
+          if (m.sid === "interview") { const sc = m.state.score, max = m.sp.steps.length * 2, ok = sc >= max * .7; mgSuccess(ok ? `${sc} из ${max}. В учебном собеседовании тебе предложили стажировку.` : `${sc} из ${max}. Возьми с собой один пример из работы и попробуй рассказать о нём ещё раз.`, { score: sc, max, offer: ok }); }
           else mgSuccess(m.sp.done);
         });
       }));
@@ -1143,6 +1345,11 @@ const TEMPLATES = {
     draw(c, m) {
       const sid = m.sid, mood = m.state.mood;
       if (sid === "interview") {
+        const order = m.ctx.order;
+        if (order && m.sp.steps[m.state.step]?.work) {
+          drawOrder(c, order.dir, order, order.choices, true);
+          return;
+        }
         H.sky(c, 320, 200, "#efe7ff", "#d9cbf7");
         c.fillStyle = "#bfa8ec"; c.fillRect(0, 120, 320, 80);
         H.box(c, 60, 20, 56, 40, "#fffaf0", 3); H.text(c, "МЫ", 88, 38, 8, "#7a4ee8", "center", "900"); H.text(c, "РАСТЁМ", 88, 50, 7, INK, "center", "800");
@@ -1262,9 +1469,11 @@ function showResult() {
   $("resImg").src = `${WORLD_PEOPLE[d.mentor].portrait.replace("-talk", "")}.png`;
   $("resRows").innerHTML = R0.rows.map(({ sp: s, p }) => `<tr><td>${esc(s.name)}<small>${esc(WORLD_DIRECTIONS[s.dir].name)}</small></td><td>${KB_ICONS.svg(["face-meh", "face-ok", "face-love"][p.rating])}</td><td>${p.mistakes === 0 ? "без ошибок" : "ошибок: " + p.mistakes}</td></tr>`).join("");
   const c0 = C(), v = c0.vacancies, cv = c0.cv, iv = c0.interview;
+  const work = c0.order && FESTIVAL_ORDERS[c0.order.dir];
+  const reply = c0.reply ? (c0.reply.accepted ? "запросил(а) условия письменно" : "взял(а) паузу") : "";
   $("resCareer").innerHTML = [
-    `<li class="ok"><i>${KB_ICONS.svg("target")}</i><div><b>Профессия выбрана</b><small>${esc(sp.role)}</small></div></li>`,
-    `<li class="${v ? "ok" : ""}"><i>${KB_ICONS.svg("clipboard")}</i><div><b>Вакансии</b><small>${v ? `верно ${v.correct} из ${v.total}` : "не пройдено"}</small></div></li>`,
+    `<li class="ok"><i>${KB_ICONS.svg("target")}</i><div><b>Профессия выбрана</b><small>${esc(sp.role)}${work ? " · " + esc(work.name) : ""}</small></div></li>`,
+    `<li class="${v ? "ok" : ""}"><i>${KB_ICONS.svg("clipboard")}</i><div><b>Вакансии</b><small>${v ? `верно ${v.correct} из ${v.total}${reply ? " · " + reply : ""}` : "не пройдено"}</small></div></li>`,
     `<li class="${cv ? "ok" : ""}"><i>${KB_ICONS.svg("doc")}</i><div><b>Резюме</b><small>${cv ? esc(cv.data.pos) : "не пройдено"}</small></div></li>`,
     `<li class="${iv ? "ok" : ""}"><i>${KB_ICONS.svg("handshake")}</i><div><b>Собеседование</b><small>${iv ? `${iv.score} из ${iv.max}${iv.offer ? " · есть оффер" : ""}` : "не пройдено"}</small></div></li>`,
   ].join("");
@@ -1281,6 +1490,7 @@ function cvText() {
 $("resCopyCv").addEventListener("click", async () => { try { await navigator.clipboard.writeText(cvText()); toast("Резюме скопировано"); } catch (e) { toast("Не получилось скопировать — выдели текст вручную"); } });
 function reportHtml() {
   const R0 = resultData(), sp = SPECS[R0.ts], info = SPEC_INFO[R0.ts];
+  const work = C().order && FESTIVAL_ORDERS[C().order.dir];
   const rows = R0.rows.map(({ sp: s, p }) => `<tr><td>${esc(s.name)}</td><td>${esc(WORLD_DIRECTIONS[s.dir].name)}</td><td>${["не моё", "нормально", "интересно"][p.rating]}</td><td>${p.mistakes}</td></tr>`).join("");
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Отчёт «Кем быть?»</title>
 <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#211e31;line-height:1.5}h1{font-size:26px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px 8px;text-align:left}.card{background:#f5f0ff;border-radius:12px;padding:12px 16px;margin:12px 0}</style>
@@ -1289,6 +1499,8 @@ function reportHtml() {
 <div class="card"><h2>${esc(sp.name)}</h2><p>Профессия: ${esc(sp.role)}</p>${R0.note ? `<p>${esc(R0.note)}</p>` : ""}
 <p><b>Хочу:</b> ${esc(R0.want)}.</p><p><b>Могу:</b> ${esc(R0.can)}.</p><p><b>Надо:</b> ${esc(info.need)}</p><p><b>Первое задание:</b> ${esc(info.task)}</p></div>
 ${C().cv ? `<h3>Моё резюме</h3><pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px">${esc(cvText())}</pre>` : ""}
+${work ? `<p><b>Заказ для фестиваля:</b> ${esc(work.name)}. ${esc(work.evidence)}</p>` : ""}
+${C().reply ? `<p><b>Ответ работодателю:</b> ${C().reply.accepted ? "Запросил(а) условия письменно." : "Взял(а) паузу."}</p>` : ""}
 ${C().interview ? `<p><b>Собеседование:</b> ${C().interview.score} из ${C().interview.max}${C().interview.offer ? " — оффер на стажировку" : ""}</p>` : ""}
 ${C().vacancies ? `<p><b>Вакансии:</b> верно ${C().vacancies.correct} из ${C().vacancies.total}</p>` : ""}
 <h3>Все пробы</h3><table><tr><th>Специализация</th><th>Направление</th><th>Впечатление</th><th>Ошибок</th></tr>${rows}</table>
@@ -1418,7 +1630,7 @@ function npcFace(o) {
 }
 function isHot(o) {
   if (o.kind === "npc") { if (o.who === "sasha") return !S.talked.sasha || (!S.target && triedDirs().length >= 3); return !S.talked[o.who] || (S.target === room.id && ((step() === 2 && !S.talked[o.who + "_job"]) || step() === 4)); }
-  if (o.kind === "door") return S.talked.sasha && S.target === o.dir && (step() === 1 || step() === 4);
+  if (o.kind === "door") return S.talked.sasha && S.target === o.dir && (step() === 1 || step() === 4 || step() === 2 && needsOrder());
   return false;
 }
 function goalObj() { if (!goalCache || goalCache.room !== room.id) goalCache = { room: room.id, o: goal() }; return goalCache.o; }
